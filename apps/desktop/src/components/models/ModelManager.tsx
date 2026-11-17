@@ -33,6 +33,7 @@ const RAM_REQUIREMENTS: Record<string, string> = {
   "medium.en": "~1.8 GB",
   medium: "~1.8 GB",
   "large-v3": "~3.5 GB",
+  "moonshine-small-streaming": "~180 MB",
 };
 
 export default function ModelManager({

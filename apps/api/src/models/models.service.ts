@@ -38,7 +38,9 @@ export class ModelsService {
     const dir = this.getModelsDir();
 
     return MODEL_CATALOG.map((cat) => {
-      const filePath = path.join(dir, `ggml-${cat.id}.bin`);
+      const filePath = cat.id === 'moonshine-small-streaming'
+        ? path.join(dir, 'moonshine', 'small-streaming', 'encoder.ort')
+        : path.join(dir, `ggml-${cat.id}.bin`);
       const installed = existsSync(filePath);
       const downloadProgress = this.downloadingModels.get(cat.id);
 

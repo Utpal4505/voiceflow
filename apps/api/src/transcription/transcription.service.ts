@@ -33,6 +33,7 @@ export class TranscriptionService {
         return this.whisperAdapter;
       }
     }
+    this.logger.warn(`[selectAdapter] Neither Moonshine nor requested Whisper model '${modelId}' found on disk. Falling back to mock adapter.`);
     return this.mockAdapter;
   }
 

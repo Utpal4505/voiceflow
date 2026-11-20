@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { existsSync, createWriteStream, promises as fs } from 'node:fs';
 import * as http from 'node:http';
 import * as https from 'node:https';
@@ -7,10 +7,22 @@ import * as path from 'node:path';
 import { MODEL_CATALOG, ModelInfo, WhisperModelId } from '@voiceflow/contracts';
 
 @Injectable()
-export class ModelsService {
+export class ModelsService implements OnModuleInit {
   private readonly logger = new Logger(ModelsService.name);
   private activeModelId: WhisperModelId = 'base.en';
   private readonly downloadingModels = new Map<string, number>();
+
+  onModuleInit(): void {
+    this.ensureActiveModelInstalled();
+  }
+
+  private ensureActiveModelInstalled(): void {
+    const installed = this.getModels().filter((m) => m.installed);
+    if (installed.length > 0 && !installed.some((m) => m.id === this.activeModelId)) {
+      this.activeModelId = installed[0].id;
+      this.logger.log(`Initialized active model to installed model on disk: ${this.activeModelId}`);
+    }
+  }
 
   getModelsDir(): string {
     const base =
@@ -26,6 +38,7 @@ export class ModelsService {
   }
 
   getActiveModelId(): WhisperModelId {
+    this.ensureActiveModelInstalled();
     return this.activeModelId;
   }
 

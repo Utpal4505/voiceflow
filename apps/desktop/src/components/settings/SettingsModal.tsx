@@ -675,8 +675,14 @@ export default function SettingsModal({
               </div>
 
               {(translateToEnglish || dictationLanguage !== "auto") && (
-                <div className="p-3 border-t border-white/[0.04] bg-white/[0.01] text-[11px] text-slate-400 leading-relaxed">
-                  💡 <span className="text-slate-300 font-medium">Pro-tip:</span> Non-English recognition and translation work best with <code className="text-purple-300 bg-white/[0.06] px-1.5 py-0.5 rounded">Multilingual</code> models (e.g. Base, Small, Medium, Large) from the Models catalog.
+                <div className="p-3 border-t border-white/[0.04] bg-amber-500/[0.06] text-[11px] text-amber-200/95 leading-relaxed flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-semibold text-amber-300">Model Requirement:</span>{" "}
+                    To transcribe in Hindi or non-English script, make sure to activate a{" "}
+                    <code className="text-amber-300 bg-black/40 px-1.5 py-0.5 rounded font-mono font-semibold">Multilingual</code>{" "}
+                    model (e.g. <span className="underline">base</span> or <span className="underline">small</span>) in the Models tab. English-only models (like <code className="text-slate-300 bg-black/40 px-1 py-0.5 rounded">base.en</code>) do not have non-English vocabulary tokens.
+                  </div>
                 </div>
               )}
             </div>

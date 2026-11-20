@@ -19,6 +19,9 @@ interface SessionStartPayload {
   sessionId: string;
   modelId?: WhisperModelId;
   sampleRate?: number;
+  language?: string;
+  translate?: boolean;
+  prompt?: string;
 }
 
 interface AudioChunkPayload {
@@ -103,6 +106,11 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
       payload.sessionId,
       activeModel,
       payload.sampleRate,
+      {
+        language: payload.language,
+        translate: payload.translate,
+        prompt: payload.prompt,
+      },
     );
 
     if (activeModel === 'moonshine-small-streaming') {
@@ -160,6 +168,11 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
             session.chunks,
             session.sampleRate,
             session.modelId,
+            {
+              language: session.language,
+              translate: session.translate,
+              prompt: session.prompt,
+            },
           )
           .then((text) => {
             if (text && text.trim().length > 0) {
@@ -246,6 +259,11 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
         session.chunks,
         session.sampleRate,
         session.modelId,
+        {
+          language: session.language,
+          translate: session.translate,
+          prompt: session.prompt,
+        },
       );
 
       this.logger.log(`[Finalize] Done for ${session.id}: "${result.text}" (RTF: ${result.metrics?.rtf ?? 'N/A'})`);

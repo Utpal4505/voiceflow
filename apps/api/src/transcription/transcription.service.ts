@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ITranscriptionAdapter, TranscriptionResult } from './adapters/transcription.adapter.js';
+import { ITranscriptionAdapter, TranscriptionResult, TranscriptionOptions } from './adapters/transcription.adapter.js';
 import { WhisperCliAdapter } from './adapters/whisper.adapter.js';
 import { MoonshineSidecarAdapter } from './adapters/moonshine.adapter.js';
 import { MockTranscriptionAdapter } from './adapters/mock.adapter.js';
@@ -29,7 +29,9 @@ export class TranscriptionService {
       return this.moonshineAdapter;
     }
     if (await this.whisperAdapter.isAvailable()) {
-      return this.whisperAdapter;
+      if (!modelId || this.whisperAdapter.hasModel(modelId)) {
+        return this.whisperAdapter;
+      }
     }
     return this.mockAdapter;
   }
@@ -73,6 +75,7 @@ export class TranscriptionService {
     chunks: Buffer[],
     sampleRate = 16000,
     modelId = 'base.en',
+    options?: TranscriptionOptions,
   ): Promise<string | null> {
     if (this.processingLocks.has(sessionId) || chunks.length === 0) {
       return null;
@@ -88,7 +91,7 @@ export class TranscriptionService {
     try {
       const adapter = await this.selectAdapter(modelId);
       const combined = Buffer.concat(chunks);
-      const result = await adapter.transcribe(combined, sampleRate, modelId, controller.signal);
+      const result = await adapter.transcribe(combined, sampleRate, modelId, controller.signal, options);
       return result.text;
     } catch (err: unknown) {
       if (controller.signal.aborted) {
@@ -110,6 +113,7 @@ export class TranscriptionService {
     chunks: Buffer[],
     sampleRate = 16000,
     modelId = 'base.en',
+    options?: TranscriptionOptions,
   ): Promise<TranscriptionResult> {
     if (!chunks || chunks.length === 0) {
       return {
@@ -129,7 +133,7 @@ export class TranscriptionService {
     try {
       const adapter = await this.selectAdapter(modelId);
       const combined = Buffer.concat(chunks);
-      const result = await adapter.transcribe(combined, sampleRate, modelId, controller.signal);
+      const result = await adapter.transcribe(combined, sampleRate, modelId, controller.signal, options);
       this.logger.log(`Final transcript for ${sessionId} (${result.durationMs}ms): "${result.text}"`);
       return result;
     } finally {

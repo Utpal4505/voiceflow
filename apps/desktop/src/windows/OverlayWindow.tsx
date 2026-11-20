@@ -6,6 +6,7 @@ import { useAudio } from "../hooks/useAudio";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useHistoryStore } from "../stores/historyStore";
 import { useSettingsStore } from "../stores/settingsStore";
+import { useVocabularyStore } from "../stores/vocabularyStore";
 import VoiceFlowLogo from "../components/common/VoiceFlowLogo";
 import { Mic, Check, AlertCircle, Loader2, Globe, Search, Sparkles } from "lucide-react";
 import {
@@ -31,7 +32,7 @@ export default function OverlayWindow() {
   } | null>(null);
 
   const { addHistoryItem } = useHistoryStore();
-  const { initDeviceListener } = useSettingsStore();
+  const { initDeviceListener, dictationLanguage, translateToEnglish } = useSettingsStore();
 
   useEffect(() => {
     const unlisten = initDeviceListener();
@@ -203,6 +204,10 @@ export default function OverlayWindow() {
 
   const handleClose = useCallback(() => {
     console.log("[Overlay] handleClose called, current session:", currentSessionIdRef.current);
+    const { soundEffectsEnabled } = useSettingsStore.getState();
+    if (!hasInsertedRef.current && sessionStateRef.current === "recording" && soundEffectsEnabled) {
+      audioChime.playCancelChime();
+    }
     cleanupState();
     invoke("hide_overlay")
       .then(() => console.log("[Overlay] hide_overlay invoke succeeded"))
@@ -217,12 +222,15 @@ export default function OverlayWindow() {
       console.log("[Overlay] handleInsert called with:", textToInsert, "hasInserted:", hasInsertedRef.current);
       if (hasInsertedRef.current || !textToInsert) return;
 
+      // Apply Custom Technical Vocabulary replacements & Voice Formatting Macros ("new line", snippets)
+      const processedText = useVocabularyStore.getState().applyReplacements(textToInsert);
+
       // Smart Voice Action Interception (App Launcher / Web Search / Domain Open)
-      const { voiceActionsEnabled } = useSettingsStore.getState();
+      const { voiceActionsEnabled, soundEffectsEnabled } = useSettingsStore.getState();
       if (voiceActionsEnabled) {
         try {
           const action = await invoke<{ type: string; payload: any } | null>("parse_voice_action", {
-            text: textToInsert,
+            text: processedText,
           });
 
           if (action) {
@@ -244,7 +252,9 @@ export default function OverlayWindow() {
             }
 
             setExecutingAction({ label, category });
-            audioChime.playWakeChime();
+            if (soundEffectsEnabled) {
+              audioChime.playWakeChime();
+            }
 
             // Execute action natively via Rust
             await invoke("execute_voice_action", { action });
@@ -265,13 +275,13 @@ export default function OverlayWindow() {
 
       // Add to local history log
       addHistoryItem({
-        text: textToInsert,
+        text: processedText,
         timestamp: Date.now(),
         durationMs: Date.now() - (startTimeRef.current || Date.now()),
       });
 
       const totalLatencyMs = Date.now() - (startTimeRef.current || Date.now());
-      const wordCount = textToInsert.trim().split(/\s+/).filter(Boolean).length;
+      const wordCount = processedText.trim().split(/\s+/).filter(Boolean).length;
       const audioDurationSec = transcript?.metrics?.audioDurationMs
         ? transcript.metrics.audioDurationMs / 1000
         : totalLatencyMs / 1000;
@@ -279,8 +289,11 @@ export default function OverlayWindow() {
       const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
       try {
         console.log("[Overlay] Invoking Tauri 'insert_text' command...");
-        await invoke("insert_text", { text: textToInsert });
+        await invoke("insert_text", { text: processedText });
         console.log("[Overlay] 'insert_text' invocation resolved successfully");
+        if (soundEffectsEnabled) {
+          audioChime.playSuccessChime();
+        }
 
         // Telemetry: Record successful dictation metrics (Passed)
         trackSpeechPassed({
@@ -345,6 +358,11 @@ export default function OverlayWindow() {
     lastTranscriptLenRef.current = 0;
     setCountdownSeconds(null);
 
+    const { soundEffectsEnabled, dictationLanguage, translateToEnglish } = useSettingsStore.getState();
+    if (soundEffectsEnabled && !isWakeWordRef.current) {
+      audioChime.playStartChime();
+    }
+
     const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
     trackSpeechStarted({
       sessionId,
@@ -366,7 +384,12 @@ export default function OverlayWindow() {
       return;
     }
 
-    startSession(sessionId);
+    const vocabularyPrompt = useVocabularyStore.getState().getVocabularyPrompt();
+    startSession(sessionId, {
+      language: dictationLanguage,
+      translate: translateToEnglish,
+      prompt: vocabularyPrompt,
+    });
 
     // Pillar 1: One-Breath Seamless Dictation - flush trailing pre-roll PCM audio chunk #0
     try {
@@ -605,8 +628,24 @@ export default function OverlayWindow() {
           </div>
         </div>
 
-        {/* Tactile Keycap Actions */}
+        {/* Tactile Keycap Actions & Language Mode */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {translateToEnglish ? (
+            <span
+              className="rounded bg-purple-500/20 border border-purple-500/35 px-1.5 py-0.5 text-[9px] font-mono text-purple-300 font-semibold"
+              title="Translating speech directly to English"
+            >
+              TR→EN
+            </span>
+          ) : dictationLanguage && dictationLanguage !== "auto" ? (
+            <span
+              className="rounded bg-white/[0.08] border border-white/[0.12] px-1.5 py-0.5 text-[9px] font-mono text-slate-300 uppercase font-semibold"
+              title={`Recognition Language: ${dictationLanguage}`}
+            >
+              {dictationLanguage}
+            </span>
+          ) : null}
+
           {sessionState === "recording" && (
             <>
               <button

@@ -19,6 +19,32 @@ interface EnrollmentInfo {
   heyFlowUpdatedAt: number;
 }
 
+export interface SupportedLanguage {
+  code: string;
+  label: string;
+}
+
+export const SUPPORTED_LANGUAGES: SupportedLanguage[] = [
+  { code: "auto", label: "Auto-Detect Language" },
+  { code: "en", label: "English" },
+  { code: "es", label: "Spanish (Español)" },
+  { code: "fr", label: "French (Français)" },
+  { code: "de", label: "German (Deutsch)" },
+  { code: "it", label: "Italian (Italiano)" },
+  { code: "pt", label: "Portuguese (Português)" },
+  { code: "nl", label: "Dutch (Nederlands)" },
+  { code: "hi", label: "Hindi (हिन्दी)" },
+  { code: "ja", label: "Japanese (日本語)" },
+  { code: "zh", label: "Chinese (中文)" },
+  { code: "ko", label: "Korean (한국어)" },
+  { code: "ru", label: "Russian (Русский)" },
+  { code: "ar", label: "Arabic (العربية)" },
+  { code: "tr", label: "Turkish (Türkçe)" },
+  { code: "pl", label: "Polish (Polski)" },
+  { code: "uk", label: "Ukrainian (Українська)" },
+  { code: "vi", label: "Vietnamese (Tiếng Việt)" },
+];
+
 interface SettingsState {
   selectedDeviceId: string;
   availableDevices: AudioDevice[];
@@ -28,6 +54,9 @@ interface SettingsState {
   wakeWordSensitivity: number;
   enrollmentInfo: EnrollmentInfo;
   voiceActionsEnabled: boolean;
+  soundEffectsEnabled: boolean;
+  dictationLanguage: string;
+  translateToEnglish: boolean;
 
   setSelectedDeviceId: (id: string) => void;
   setTelemetryEnabled: (enabled: boolean) => void;
@@ -35,6 +64,9 @@ interface SettingsState {
   setWakeWordPhrase: (phrase: WakeWordPhrase) => Promise<void>;
   setWakeWordSensitivity: (sensitivity: number) => Promise<void>;
   setVoiceActionsEnabled: (enabled: boolean) => void;
+  setSoundEffectsEnabled: (enabled: boolean) => void;
+  setDictationLanguage: (lang: string) => void;
+  setTranslateToEnglish: (enabled: boolean) => void;
   refreshDevices: () => Promise<void>;
   refreshEnrollment: () => Promise<void>;
   resetEnrollment: (phrase: string) => Promise<void>;
@@ -46,6 +78,9 @@ const STORAGE_KEY_WW_ENABLED = "voiceflow_wakeword_enabled";
 const STORAGE_KEY_WW_PHRASE = "voiceflow_wakeword_phrase";
 const STORAGE_KEY_WW_SENSITIVITY = "voiceflow_wakeword_sensitivity";
 const STORAGE_KEY_VOICE_ACTIONS = "voiceflow_voice_actions_enabled";
+const STORAGE_KEY_SOUND_EFFECTS = "voiceflow_sound_effects_enabled";
+const STORAGE_KEY_LANGUAGE = "voiceflow_dictation_language";
+const STORAGE_KEY_TRANSLATE = "voiceflow_translate_to_english";
 
 let isMonitoringInitialized = false;
 
@@ -124,6 +159,24 @@ function startGlobalDeviceMonitoring() {
       }
     }).catch(() => {});
 
+    listen<{ enabled: boolean }>("settings:sound-effects-changed", (event) => {
+      if (typeof event.payload?.enabled === "boolean") {
+        useSettingsStore.setState({ soundEffectsEnabled: event.payload.enabled });
+      }
+    }).catch(() => {});
+
+    listen<{ language: string }>("settings:language-changed", (event) => {
+      if (event.payload?.language) {
+        useSettingsStore.setState({ dictationLanguage: event.payload.language });
+      }
+    }).catch(() => {});
+
+    listen<{ enabled: boolean }>("settings:translate-changed", (event) => {
+      if (typeof event.payload?.enabled === "boolean") {
+        useSettingsStore.setState({ translateToEnglish: event.payload.enabled });
+      }
+    }).catch(() => {});
+
     listen("wake-word:calibration-complete", () => {
       console.log("[SettingsStore] Calibration complete event received, refreshing enrollment info");
       useSettingsStore.getState().refreshEnrollment();
@@ -150,6 +203,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   wakeWordPhrase: initialWw.phrase,
   wakeWordSensitivity: initialWw.sensitivity,
   voiceActionsEnabled: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_VOICE_ACTIONS) !== "false" : true,
+  soundEffectsEnabled: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_SOUND_EFFECTS) !== "false" : true,
+  dictationLanguage: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_LANGUAGE) || "auto" : "auto",
+  translateToEnglish: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_TRANSLATE) === "true" : false,
   enrollmentInfo: {
     hasHeyVoiceflow: false,
     hasHeyFlow: false,
@@ -177,6 +233,36 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ voiceActionsEnabled: enabled });
     try {
       emit("settings:voice-actions-changed", { enabled }).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  setSoundEffectsEnabled: (enabled: boolean) => {
+    localStorage.setItem(STORAGE_KEY_SOUND_EFFECTS, String(enabled));
+    set({ soundEffectsEnabled: enabled });
+    try {
+      emit("settings:sound-effects-changed", { enabled }).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  setDictationLanguage: (lang: string) => {
+    localStorage.setItem(STORAGE_KEY_LANGUAGE, lang);
+    set({ dictationLanguage: lang });
+    try {
+      emit("settings:language-changed", { language: lang }).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  setTranslateToEnglish: (enabled: boolean) => {
+    localStorage.setItem(STORAGE_KEY_TRANSLATE, String(enabled));
+    set({ translateToEnglish: enabled });
+    try {
+      emit("settings:translate-changed", { enabled }).catch(() => {});
     } catch {
       // In browser preview
     }

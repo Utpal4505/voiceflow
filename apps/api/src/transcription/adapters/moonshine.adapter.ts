@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Logger } from '@nestjs/common';
-import { ITranscriptionAdapter, TranscriptionResult } from './transcription.adapter.js';
+import { ITranscriptionAdapter, TranscriptionResult, TranscriptionOptions } from './transcription.adapter.js';
 
 interface MoonshineEvent {
   type: 'ready' | 'pong' | 'partial' | 'final' | 'error';
@@ -246,6 +246,7 @@ export class MoonshineSidecarAdapter implements ITranscriptionAdapter {
     sampleRate: number,
     modelId: string,
     signal?: AbortSignal,
+    _options?: TranscriptionOptions,
   ): Promise<TranscriptionResult> {
     if (!audioPcm || audioPcm.byteLength < 3200) {
       return {

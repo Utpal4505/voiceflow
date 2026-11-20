@@ -15,8 +15,10 @@ import {
   Radio,
   Volume2,
   Compass,
+  Languages,
+  Globe2,
 } from "lucide-react";
-import { useSettingsStore, WakeWordPhrase } from "../../stores/settingsStore";
+import { useSettingsStore, WakeWordPhrase, SUPPORTED_LANGUAGES } from "../../stores/settingsStore";
 import { trackSettingsChanged } from "../../lib/telemetry";
 import { check } from "@tauri-apps/plugin-updater";
 import { isMac } from "../../utils/platform";
@@ -59,7 +61,13 @@ export default function SettingsModal({
     wakeWordSensitivity,
     enrollmentInfo,
     voiceActionsEnabled,
+    soundEffectsEnabled,
+    dictationLanguage,
+    translateToEnglish,
     setVoiceActionsEnabled,
+    setSoundEffectsEnabled,
+    setDictationLanguage,
+    setTranslateToEnglish,
     setWakeWordEnabled,
     setWakeWordPhrase,
     setWakeWordSensitivity,
@@ -200,6 +208,56 @@ export default function SettingsModal({
                     }`}
                   />
                 </button>
+              </div>
+
+              {/* Subtle Hairline Divider */}
+              <div className="h-[1px] bg-white/[0.04] mx-3.5" />
+
+              {/* Sound Effects & Earcons Toggle */}
+              <div className="flex items-center justify-between p-3.5">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                      soundEffectsEnabled ? "bg-[#FF5722]/20 text-[#FF5722]" : "bg-white/[0.04] text-slate-500"
+                    }`}
+                  >
+                    <Volume2 className="h-3.5 w-3.5" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-xs font-medium text-slate-200">Audio Earcons & Chimes</span>
+                    <span className="text-[11px] text-slate-500">
+                      Pleasant subtle sounds when starting, committing, or cancelling
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => audioChime.playSuccessChime()}
+                    className="px-2 py-1 rounded bg-white/[0.04] hover:bg-white/[0.08] text-[10px] text-slate-300 hover:text-white transition cursor-pointer border border-white/[0.06]"
+                    title="Play test confirmation chime"
+                  >
+                    Test
+                  </button>
+                  <button
+                    onClick={() => {
+                      const updated = !soundEffectsEnabled;
+                      setSoundEffectsEnabled(updated);
+                      if (updated) audioChime.playSuccessChime();
+                    }}
+                    role="switch"
+                    aria-checked={soundEffectsEnabled}
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer ${
+                      soundEffectsEnabled ? "bg-[#FF5722] shadow-[0_0_10px_rgba(255,87,34,0.45)]" : "bg-white/[0.12]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-200 ${
+                        soundEffectsEnabled ? "translate-x-4.5" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
               </div>
 
               {/* Subtle Hairline Divider */}
@@ -523,6 +581,102 @@ export default function SettingsModal({
               {voiceActionsEnabled && (
                 <div className="p-3 border-t border-white/[0.04] bg-white/[0.01] text-[11px] text-slate-400 leading-relaxed">
                   VoiceFlow recognizes commands starting with <code className="text-purple-300 bg-white/[0.06] px-1.5 py-0.5 rounded">open</code>, <code className="text-purple-300 bg-white/[0.06] px-1.5 py-0.5 rounded">launch</code>, or <code className="text-purple-300 bg-white/[0.06] px-1.5 py-0.5 rounded">search</code> and runs them directly without typing text into your document.
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Section: Language & Instant Translation */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                Language & Translation
+              </span>
+              {translateToEnglish ? (
+                <span className="inline-flex items-center gap-1.5 text-[10px] text-purple-400 font-medium">
+                  <span className="h-1.5 w-1.5 rounded-full bg-purple-400 animate-pulse" />
+                  Speech Translation Active
+                </span>
+              ) : dictationLanguage !== "auto" ? (
+                <span className="inline-flex items-center gap-1 text-[10px] text-[#FF5722] font-medium uppercase font-mono">
+                  {dictationLanguage} Mode
+                </span>
+              ) : null}
+            </div>
+
+            <div className="rounded-xl border border-white/[0.07] bg-[#141414] overflow-hidden shadow-inner">
+              {/* Dictation Language Selector */}
+              <div className="flex flex-col gap-2 p-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-400">
+                    <Globe2 className="h-3.5 w-3.5" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-xs font-medium text-slate-200">Recognition Language</span>
+                    <span className="text-[11px] text-slate-500">
+                      Spoken input language for Whisper recognition
+                    </span>
+                  </div>
+                </div>
+
+                <div className="relative mt-1">
+                  <select
+                    value={dictationLanguage}
+                    onChange={(e) => setDictationLanguage(e.target.value)}
+                    className="w-full appearance-none rounded-lg border border-white/[0.08] bg-[#141414] px-3.5 py-2 text-xs text-slate-200 outline-none transition focus:border-indigo-400 cursor-pointer shadow-inner"
+                  >
+                    {SUPPORTED_LANGUAGES.map((lang) => (
+                      <option key={lang.code} value={lang.code}>
+                        {lang.label}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
+                    <Sliders className="h-3.5 w-3.5" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Subtle Hairline Divider */}
+              <div className="h-[1px] bg-white/[0.04] mx-3.5" />
+
+              {/* Translate Directly to English Toggle */}
+              <div className="flex items-center justify-between p-3.5">
+                <div className="flex items-center gap-3">
+                  <div
+                    className={`flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                      translateToEnglish ? "bg-purple-500/20 text-purple-400" : "bg-white/[0.04] text-slate-500"
+                    }`}
+                  >
+                    <Languages className="h-3.5 w-3.5" />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-xs font-medium text-slate-200">Translate to English</span>
+                    <span className="text-[11px] text-slate-500">
+                      Speak in any language and paste clean translated English
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => setTranslateToEnglish(!translateToEnglish)}
+                  role="switch"
+                  aria-checked={translateToEnglish}
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer ${
+                    translateToEnglish ? "bg-purple-600 shadow-[0_0_10px_rgba(147,51,234,0.45)]" : "bg-white/[0.12]"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-200 ${
+                      translateToEnglish ? "translate-x-4.5" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {(translateToEnglish || dictationLanguage !== "auto") && (
+                <div className="p-3 border-t border-white/[0.04] bg-white/[0.01] text-[11px] text-slate-400 leading-relaxed">
+                  💡 <span className="text-slate-300 font-medium">Pro-tip:</span> Non-English recognition and translation work best with <code className="text-purple-300 bg-white/[0.06] px-1.5 py-0.5 rounded">Multilingual</code> models (e.g. Base, Small, Medium, Large) from the Models catalog.
                 </div>
               )}
             </div>

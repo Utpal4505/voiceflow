@@ -87,9 +87,14 @@ export default function VocabularyView() {
       {/* Header and Add Word Card */}
       <div className="surface-card rounded-xl p-4.5 flex flex-col gap-4">
         <div>
-          <h2 className="text-sm font-semibold text-white tracking-tight">Custom Vocabulary & Dictionary</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-white tracking-tight">Custom Vocabulary & Dictionary</h2>
+            <span className="rounded-full bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 text-[10px] font-mono text-emerald-400 font-semibold">
+              Whisper Prompt Biasing Active
+            </span>
+          </div>
           <p className="text-xs text-slate-400">
-            Guide Whisper recognition for technical terminology, company names, and shorthand expansions
+            Guide Whisper recognition for technical terminology, library names, and shorthand expansions. Also supports voice formatting macros: say &ldquo;new line&rdquo; or &ldquo;new paragraph&rdquo;.
           </p>
         </div>
 

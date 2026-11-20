@@ -20,6 +20,7 @@ import {
   trackSpeechPassed,
   trackSpeechFailed,
 } from "../lib/telemetry";
+import { audioChime } from "../utils/audioChime";
 
 export type NavTab = "studio" | "models" | "history" | "vocabulary";
 
@@ -144,14 +145,21 @@ export default function MainWindow() {
       if (hasInsertedRef.current || !finalText) return;
       hasInsertedRef.current = true;
 
+      // Apply Custom Technical Vocabulary replacements & Voice Formatting Macros ("new line", snippets)
+      const processedText = useVocabularyStore.getState().applyReplacements(finalText);
       const durationMs = Date.now() - (startTimeRef.current || Date.now());
 
       // Add to persistent history
       addHistoryItem({
-        text: finalText,
+        text: processedText,
         timestamp: Date.now(),
         durationMs,
       });
+
+      const { soundEffectsEnabled } = useSettingsStore.getState();
+      if (soundEffectsEnabled) {
+        audioChime.playSuccessChime();
+      }
 
       // Track speech passed (success) in PostHog telemetry
       const activeM = models.find((m) => m.active);
@@ -159,7 +167,7 @@ export default function MainWindow() {
         sessionId: currentSessionIdRef.current || undefined,
         source: "main_window",
         audioDurationSec: durationMs / 1000,
-        wordCount: finalText.trim().split(/\s+/).filter(Boolean).length,
+        wordCount: processedText.trim().split(/\s+/).filter(Boolean).length,
         totalLatencyMs: durationMs,
         rtf: transcript?.metrics?.rtf,
         modelId: transcript?.metrics?.modelId || activeM?.id,
@@ -184,6 +192,11 @@ export default function MainWindow() {
     startTimeRef.current = Date.now();
     hasInsertedRef.current = false;
 
+    const { soundEffectsEnabled, dictationLanguage, translateToEnglish } = useSettingsStore.getState();
+    if (soundEffectsEnabled) {
+      audioChime.playStartChime();
+    }
+
     const activeM = models.find((m) => m.active);
     trackSpeechStarted({
       sessionId,
@@ -207,7 +220,13 @@ export default function MainWindow() {
       return;
     }
 
-    startSession(sessionId);
+    const vocabularyPrompt = useVocabularyStore.getState().getVocabularyPrompt();
+    startSession(sessionId, {
+      modelId: activeM?.id,
+      language: dictationLanguage,
+      translate: translateToEnglish,
+      prompt: vocabularyPrompt,
+    });
   }, [startSession, resetSession, models, error]);
 
   const handleStartDictationRef = useRef(handleStartDictation);
@@ -242,6 +261,10 @@ export default function MainWindow() {
       cancelSession(currentSessionIdRef.current);
       currentSessionIdRef.current = null;
     }
+    const { soundEffectsEnabled } = useSettingsStore.getState();
+    if (soundEffectsEnabled) {
+      audioChime.playCancelChime();
+    }
     stopRecordingRef.current();
     hasInsertedRef.current = false;
   }, [cancelSession]);
@@ -252,9 +275,10 @@ export default function MainWindow() {
   // When transcription is received in MainWindow, show text in pad and store in history without stealing focus
   useEffect(() => {
     if (sessionState === "done" && transcript?.text) {
-      setLiveText(transcript.text);
+      const processed = useVocabularyStore.getState().applyReplacements(transcript.text);
+      setLiveText(processed);
       if (!hasInsertedRef.current) {
-        handleFinalizeTranscriptionRef.current(transcript.text);
+        handleFinalizeTranscriptionRef.current(processed);
       }
     } else if (sessionState === "error" && currentSessionIdRef.current) {
       const activeM = models.find((m) => m.active);

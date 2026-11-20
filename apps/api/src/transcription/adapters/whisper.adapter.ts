@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { ITranscriptionAdapter, TranscriptionResult } from './transcription.adapter.js';
+import { ITranscriptionAdapter, TranscriptionResult, TranscriptionOptions } from './transcription.adapter.js';
 import { createWavBuffer } from '../wav.util.js';
 import { HardwareService } from '../hardware.service.js';
 
@@ -64,6 +64,10 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
     return null;
   }
 
+  hasModel(modelId: string): boolean {
+    return this.findModelPath(modelId) !== null;
+  }
+
   async isAvailable(): Promise<boolean> {
     const binary = this.findBinaryPath();
     return binary !== null;
@@ -74,6 +78,7 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
     sampleRate: number,
     modelId: string,
     signal?: AbortSignal,
+    options?: TranscriptionOptions,
   ): Promise<TranscriptionResult> {
     // Guard against empty or micro-short audio (< 3200 bytes = 100ms at 16kHz 16-bit mono)
     // whisper-cli / miniaudio fails with code 11 if fed 0-frame or corrupt empty WAVs
@@ -113,6 +118,8 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
         let isSettled = false;
         const profile = this.hardwareService?.getHardwareProfile();
         const threadCount = (profile?.optimalThreads ?? Math.min(8, os.cpus().length || 4)).toString();
+        const isMultilingual = !modelId.endsWith('.en') && !modelId.includes('.en-');
+
         const args = [
           '-m', modelPath,
           '-f', tempWav,
@@ -120,15 +127,34 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
           '-fa',
           '-nt',
           '-np',
-          '-l', 'en',
           '-tp', '0.0',
           '-tpi', '0.2',
           '-nth', '0.45',
           '-bs', '1',
           '-sow',
           '-sns',
-          '--prompt', 'Software engineering, coding, technical dictation in clear English with correct punctuation.',
         ];
+
+        // Language selection
+        if (options?.language && options.language !== 'auto') {
+          args.push('-l', options.language);
+        } else if (isMultilingual) {
+          args.push('-l', 'auto');
+        } else {
+          args.push('-l', 'en');
+        }
+
+        // Automatic translation to English
+        if (options?.translate) {
+          args.push('-tr');
+        }
+
+        // Prompt biasing with user vocabulary
+        const basePrompt = 'Software engineering, coding, technical dictation with correct punctuation.';
+        const promptText = options?.prompt && options.prompt.trim().length > 0
+          ? `${basePrompt} Custom vocabulary: ${options.prompt.trim()}`
+          : basePrompt;
+        args.push('--prompt', promptText);
 
         if (profile?.engineTier === 'gpu-cuda') {
           args.push('-dev', '0');

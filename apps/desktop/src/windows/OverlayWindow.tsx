@@ -17,7 +17,6 @@ import {
   trackMicrophoneSettingsOpened,
   SpeechSource,
 } from "../lib/telemetry";
-import { audioChime } from "../utils/audioChime";
 
 const MAX_RECORDING_MS = 180_000;
 
@@ -32,7 +31,7 @@ export default function OverlayWindow() {
   } | null>(null);
 
   const { addHistoryItem } = useHistoryStore();
-  const { initDeviceListener, dictationLanguage, translateToEnglish } = useSettingsStore();
+  const { initDeviceListener, translateToEnglish, setTranslateToEnglish } = useSettingsStore();
 
   useEffect(() => {
     const unlisten = initDeviceListener();
@@ -204,10 +203,6 @@ export default function OverlayWindow() {
 
   const handleClose = useCallback(() => {
     console.log("[Overlay] handleClose called, current session:", currentSessionIdRef.current);
-    const { soundEffectsEnabled } = useSettingsStore.getState();
-    if (!hasInsertedRef.current && sessionStateRef.current === "recording" && soundEffectsEnabled) {
-      audioChime.playCancelChime();
-    }
     cleanupState();
     invoke("hide_overlay")
       .then(() => console.log("[Overlay] hide_overlay invoke succeeded"))
@@ -226,7 +221,7 @@ export default function OverlayWindow() {
       const processedText = useVocabularyStore.getState().applyReplacements(textToInsert);
 
       // Smart Voice Action Interception (App Launcher / Web Search / Domain Open)
-      const { voiceActionsEnabled, soundEffectsEnabled } = useSettingsStore.getState();
+      const { voiceActionsEnabled } = useSettingsStore.getState();
       if (voiceActionsEnabled) {
         try {
           const action = await invoke<{ type: string; payload: any } | null>("parse_voice_action", {
@@ -252,9 +247,6 @@ export default function OverlayWindow() {
             }
 
             setExecutingAction({ label, category });
-            if (soundEffectsEnabled) {
-              audioChime.playWakeChime();
-            }
 
             // Execute action natively via Rust
             await invoke("execute_voice_action", { action });
@@ -291,9 +283,6 @@ export default function OverlayWindow() {
         console.log("[Overlay] Invoking Tauri 'insert_text' command...");
         await invoke("insert_text", { text: processedText });
         console.log("[Overlay] 'insert_text' invocation resolved successfully");
-        if (soundEffectsEnabled) {
-          audioChime.playSuccessChime();
-        }
 
         // Telemetry: Record successful dictation metrics (Passed)
         trackSpeechPassed({
@@ -331,7 +320,7 @@ export default function OverlayWindow() {
         hasInsertedRef.current = false;
       }
     },
-    [addHistoryItem, resetSession, stopRecording]
+    [addHistoryItem, resetSession, stopRecording, handleClose]
   );
 
   const handleSubmit = useCallback(() => {
@@ -358,10 +347,7 @@ export default function OverlayWindow() {
     lastTranscriptLenRef.current = 0;
     setCountdownSeconds(null);
 
-    const { soundEffectsEnabled, dictationLanguage, translateToEnglish } = useSettingsStore.getState();
-    if (soundEffectsEnabled && !isWakeWordRef.current) {
-      audioChime.playStartChime();
-    }
+    const { translateToEnglish } = useSettingsStore.getState();
 
     const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
     trackSpeechStarted({
@@ -384,11 +370,8 @@ export default function OverlayWindow() {
       return;
     }
 
-    const vocabularyPrompt = useVocabularyStore.getState().getVocabularyPrompt();
     startSession(sessionId, {
-      language: dictationLanguage,
       translate: translateToEnglish,
-      prompt: vocabularyPrompt,
     });
 
     // Pillar 1: One-Breath Seamless Dictation - flush trailing pre-roll PCM audio chunk #0
@@ -480,7 +463,6 @@ export default function OverlayWindow() {
         unlistenWakeWord = await listen<string>("wake-word:triggered", async (event) => {
           console.log("[Overlay] Wake word triggered by Rust listener:", event.payload);
           isWakeWordRef.current = true;
-          audioChime.playWakeChime();
           try {
             const preroll = await invoke<number[] | null>("get_wake_word_preroll_audio");
             if (preroll && preroll.length > 0) {
@@ -630,21 +612,28 @@ export default function OverlayWindow() {
 
         {/* Tactile Keycap Actions & Language Mode */}
         <div className="flex items-center gap-1.5 shrink-0">
-          {translateToEnglish ? (
-            <span
-              className="rounded bg-purple-500/20 border border-purple-500/35 px-1.5 py-0.5 text-[9px] font-mono text-purple-300 font-semibold"
-              title="Translating speech directly to English"
-            >
-              TR→EN
-            </span>
-          ) : dictationLanguage && dictationLanguage !== "auto" ? (
-            <span
-              className="rounded bg-white/[0.08] border border-white/[0.12] px-1.5 py-0.5 text-[9px] font-mono text-slate-300 uppercase font-semibold"
-              title={`Recognition Language: ${dictationLanguage}`}
-            >
-              {dictationLanguage}
-            </span>
-          ) : null}
+          <button
+            onClick={() => setTranslateToEnglish(!translateToEnglish)}
+            className={`rounded px-2 py-0.5 text-[10px] font-mono font-semibold transition cursor-pointer flex items-center gap-1 ${
+              translateToEnglish
+                ? "bg-purple-500/25 border border-purple-500/40 text-purple-200 hover:bg-purple-500/35 shadow-sm"
+                : "bg-white/[0.06] border border-white/[0.1] text-slate-300 hover:bg-white/[0.1]"
+            }`}
+            title={
+              translateToEnglish
+                ? "Universal Translation Mode Active: Speak in Hindi, Telugu, Tamil, etc. -> Types clean English (Whisper Multilingual). Click to switch to Direct English Dictation."
+                : "English Dictation Active (Moonshine Streaming). Click to switch to Universal Translation (Any Language -> English via Whisper)."
+            }
+          >
+            {translateToEnglish ? (
+              <>
+                <Globe className="h-2.5 w-2.5 text-purple-300" />
+                <span>TR→EN</span>
+              </>
+            ) : (
+              <span>EN</span>
+            )}
+          </button>
 
           {sessionState === "recording" && (
             <>

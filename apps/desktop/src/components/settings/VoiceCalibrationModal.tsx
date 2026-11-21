@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { X, Mic, CheckCircle2, Sparkles, AlertCircle, RefreshCw } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { audioChime } from "../../utils/audioChime";
 import { WakeWordPhrase } from "../../stores/settingsStore";
 
 interface Props {
@@ -57,7 +56,6 @@ export default function VoiceCalibrationModal({
       );
 
       console.log("[Calibration] Step result:", result);
-      audioChime.playWakeChime();
 
       if (result.isComplete) {
         setStatus("complete");

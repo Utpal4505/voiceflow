@@ -214,11 +214,11 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
           '-sns',
         ];
 
-        // Language selection
-        const hasExplicitLanguage = Boolean(options?.language && options.language !== 'auto');
-        const isEnglish = !hasExplicitLanguage || options?.language === 'en';
-
-        if (hasExplicitLanguage && options?.language) {
+        // Language selection & translation:
+        // In Universal Translation mode, Whisper auto-detects input language and directly translates to English
+        if (options?.translate) {
+          args.push('-l', 'auto', '-tr');
+        } else if (options?.language && options.language !== 'auto') {
           args.push('-l', options.language);
         } else if (isMultilingual) {
           args.push('-l', 'auto');
@@ -226,22 +226,8 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
           args.push('-l', 'en');
         }
 
-        // Automatic translation to English
-        if (options?.translate) {
-          args.push('-tr');
-        }
-
-        // Prompt conditioning:
-        // CAUTION: Whisper primes its output language and script based on the --prompt text!
-        // Never inject an English sentence prompt when the user wants non-English output (e.g. Hindi, Spanish).
-        if (isEnglish || options?.translate) {
-          const basePrompt = 'Software engineering, coding, technical dictation with correct punctuation.';
-          const promptText = options?.prompt && options.prompt.trim().length > 0
-            ? `${basePrompt} Technical vocabulary: ${options.prompt.trim()}`
-            : basePrompt;
-          args.push('--prompt', promptText);
-        } else if (options?.prompt && options.prompt.trim().length > 0) {
-          // For non-English target languages, only pass user-supplied terms without the English carrier sentence
+        // Clean Prompt conditioning (no hardcoded carrier sentence contamination)
+        if (options?.prompt && options.prompt.trim().length > 0) {
           args.push('--prompt', options.prompt.trim());
         }
 

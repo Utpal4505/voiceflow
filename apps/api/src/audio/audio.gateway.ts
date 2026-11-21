@@ -84,10 +84,10 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('session_start')
-  handleSessionStart(
+  async handleSessionStart(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: SessionStartPayload,
-  ): void {
+  ): Promise<void> {
     // Purge any lingering state from earlier sessions for this client
     const previousSessionId = this.clientSessionMap.get(client.id);
     if (previousSessionId && previousSessionId !== payload.sessionId) {
@@ -100,7 +100,22 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.activePartials.delete(payload.sessionId);
     this.transcriptionService.cancel(payload.sessionId);
 
-    const activeModel = payload.modelId || this.modelsService.getActiveModelId();
+    // Smart Dual-Engine Routing:
+    // If translation is requested (Any Language -> English):
+    // Automatically route to Whisper Multilingual model (e.g. ggml-base.bin)
+    // If direct English dictation:
+    // Route to Moonshine streaming if available, otherwise Whisper.
+    let activeModel = payload.modelId;
+    if (!activeModel) {
+      if (payload.translate) {
+        activeModel = this.modelsService.getMultilingualModelId();
+        this.logger.log(`[Dual-Engine Routing] Translation mode active -> routed to Whisper Multilingual (${activeModel})`);
+      } else {
+        const moonshineAvailable = await this.transcriptionService.getMoonshineAdapter().isAvailable();
+        activeModel = moonshineAvailable ? 'moonshine-small-streaming' : this.modelsService.getActiveModelId();
+        this.logger.log(`[Dual-Engine Routing] Direct English dictation active -> routed to ${activeModel}`);
+      }
+    }
 
     const session = this.sessionService.startSession(
       payload.sessionId,

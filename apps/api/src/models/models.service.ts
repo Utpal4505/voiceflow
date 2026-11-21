@@ -42,6 +42,14 @@ export class ModelsService implements OnModuleInit {
     return this.activeModelId;
   }
 
+  getMultilingualModelId(): WhisperModelId {
+    const installed = this.getModels().filter((m) => m.installed && m.languages === 'multilingual');
+    if (installed.length > 0) {
+      return installed[0].id;
+    }
+    return 'base';
+  }
+
   setActiveModel(modelId: WhisperModelId): void {
     this.activeModelId = modelId;
     this.logger.log(`Active model changed to: ${modelId}`);

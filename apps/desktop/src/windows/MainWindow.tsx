@@ -20,7 +20,6 @@ import {
   trackSpeechPassed,
   trackSpeechFailed,
 } from "../lib/telemetry";
-import { audioChime } from "../utils/audioChime";
 
 export type NavTab = "studio" | "models" | "history" | "vocabulary";
 
@@ -156,11 +155,6 @@ export default function MainWindow() {
         durationMs,
       });
 
-      const { soundEffectsEnabled } = useSettingsStore.getState();
-      if (soundEffectsEnabled) {
-        audioChime.playSuccessChime();
-      }
-
       // Track speech passed (success) in PostHog telemetry
       const activeM = models.find((m) => m.active);
       trackSpeechPassed({
@@ -192,10 +186,7 @@ export default function MainWindow() {
     startTimeRef.current = Date.now();
     hasInsertedRef.current = false;
 
-    const { soundEffectsEnabled, dictationLanguage, translateToEnglish } = useSettingsStore.getState();
-    if (soundEffectsEnabled) {
-      audioChime.playStartChime();
-    }
+    const { translateToEnglish } = useSettingsStore.getState();
 
     const activeM = models.find((m) => m.active);
     trackSpeechStarted({
@@ -220,12 +211,9 @@ export default function MainWindow() {
       return;
     }
 
-    const vocabularyPrompt = useVocabularyStore.getState().getVocabularyPrompt();
     startSession(sessionId, {
       modelId: activeM?.id,
-      language: dictationLanguage,
       translate: translateToEnglish,
-      prompt: vocabularyPrompt,
     });
   }, [startSession, resetSession, models, error]);
 
@@ -260,10 +248,6 @@ export default function MainWindow() {
     if (currentSessionIdRef.current) {
       cancelSession(currentSessionIdRef.current);
       currentSessionIdRef.current = null;
-    }
-    const { soundEffectsEnabled } = useSettingsStore.getState();
-    if (soundEffectsEnabled) {
-      audioChime.playCancelChime();
     }
     stopRecordingRef.current();
     hasInsertedRef.current = false;

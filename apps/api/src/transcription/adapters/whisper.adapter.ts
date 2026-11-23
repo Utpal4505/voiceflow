@@ -322,7 +322,6 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
       const byteRate = (sampleRate * 16) / 8;
       const audioDurationMs = byteRate > 0 ? Math.round((audioPcm.byteLength / byteRate) * 1000) : 0;
       const rtf = audioDurationMs > 0 ? Number((inferenceDurationMs / audioDurationMs).toFixed(3)) : 0;
-      const profile = this.hardwareService?.getHardwareProfile();
 
       return {
         text,

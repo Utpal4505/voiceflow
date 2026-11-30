@@ -128,6 +128,13 @@ const nsisDir = path.join(
 const releaseDir = path.join(rootDir, "release");
 fs.mkdirSync(releaseDir, { recursive: true });
 
+// Remove stale installer artifacts from previous versions so release/ only holds fresh outputs
+for (const entry of fs.readdirSync(releaseDir)) {
+  if (/^VoiceFlow_.*_x64(-setup\.exe(\.sig)?|-setup\.zip|\.nsis\.zip(\.sig)?)$/.test(entry)) {
+    fs.rmSync(path.join(releaseDir, entry), { force: true });
+  }
+}
+
 console.log("\n📂 Staging release artifacts to ./release/...");
 
 const filesToCopy = [

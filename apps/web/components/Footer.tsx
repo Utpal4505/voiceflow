@@ -5,7 +5,13 @@ import { motion } from "framer-motion";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { triggerDownloadToast } from "./DownloadToast";
 import { VoiceFlowLogo } from "./VoiceFlowLogo";
-import { WindowsIcon, AppleIcon, DOWNLOAD_URLS, useDetectedOS } from "./PlatformIcons";
+import {
+  WindowsIcon,
+  AppleIcon,
+  MicrosoftStoreIcon,
+  DOWNLOAD_URLS,
+  useDetectedOS,
+} from "./PlatformIcons";
 import { trackDownloadClicked, trackEvent, trackExternalLinkClicked } from "../lib/analytics";
 
 export default function Footer() {
@@ -70,34 +76,51 @@ export default function Footer() {
                 <ArrowRight className="h-4 w-4 ml-1 opacity-70" />
               </motion.a>
 
-              <div className="flex items-center gap-1.5 text-xs text-slate-400">
-                <span>{detectedOS === "mac" ? "Looking for Windows?" : "Looking for macOS?"}</span>
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-400">
                 <a
-                  href={detectedOS === "mac" ? DOWNLOAD_URLS.windows : DOWNLOAD_URLS.mac}
-                  download
-                  onClick={() => {
-                    const altOS = detectedOS === "mac" ? "windows" : "mac";
-                    triggerDownloadToast(altOS);
-                    trackDownloadClicked({
-                      platform: altOS,
-                      location: "footer",
-                      url: altOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
-                    });
-                  }}
-                  className="inline-flex items-center gap-1 text-slate-300 hover:text-white underline underline-offset-4 decoration-white/30 hover:decoration-white transition-colors cursor-pointer font-medium"
+                  href={DOWNLOAD_URLS.microsoftStore}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() =>
+                    trackExternalLinkClicked("Microsoft Store (Footer)", DOWNLOAD_URLS.microsoftStore)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] px-3.5 py-1.5 text-slate-200 hover:text-white transition-colors font-medium"
                 >
-                  {detectedOS === "mac" ? (
-                    <>
-                      <WindowsIcon className="h-3 w-3 inline" />
-                      <span>Download for Windows (.exe)</span>
-                    </>
-                  ) : (
-                    <>
-                      <AppleIcon className="h-3 w-3 inline" />
-                      <span>Download for macOS (.dmg)</span>
-                    </>
-                  )}
+                  <MicrosoftStoreIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>Get it from Microsoft Store</span>
                 </a>
+
+                <span className="hidden sm:inline text-white/20">•</span>
+
+                <div className="flex items-center gap-1.5">
+                  <span>{detectedOS === "mac" ? "Looking for Windows?" : "Looking for macOS?"}</span>
+                  <a
+                    href={detectedOS === "mac" ? DOWNLOAD_URLS.windows : DOWNLOAD_URLS.mac}
+                    download
+                    onClick={() => {
+                      const altOS = detectedOS === "mac" ? "windows" : "mac";
+                      triggerDownloadToast(altOS);
+                      trackDownloadClicked({
+                        platform: altOS,
+                        location: "footer",
+                        url: altOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 text-slate-300 hover:text-white underline underline-offset-4 decoration-white/30 hover:decoration-white transition-colors cursor-pointer font-medium"
+                  >
+                    {detectedOS === "mac" ? (
+                      <>
+                        <WindowsIcon className="h-3 w-3 inline" />
+                        <span>Download for Windows (.exe)</span>
+                      </>
+                    ) : (
+                      <>
+                        <AppleIcon className="h-3 w-3 inline" />
+                        <span>Download for macOS (.dmg)</span>
+                      </>
+                    )}
+                  </a>
+                </div>
               </div>
             </div>
 
@@ -165,6 +188,17 @@ export default function Footer() {
               className="hover:text-white transition-colors"
             >
               Releases
+            </a>
+            <a
+              href={DOWNLOAD_URLS.microsoftStore}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() =>
+                trackExternalLinkClicked("Microsoft Store", DOWNLOAD_URLS.microsoftStore)
+              }
+              className="hover:text-white transition-colors"
+            >
+              Microsoft Store
             </a>
           </div>
 

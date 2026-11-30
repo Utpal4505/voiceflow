@@ -452,7 +452,7 @@ export default function SettingsView({
 
         {/* Quiet Version & Storage Summary */}
         <div className="hidden md:flex flex-col gap-1 border-t border-white/[0.06] px-3 pt-4 mt-8 text-[11px] text-slate-500">
-          <span className="font-mono text-slate-400">VoiceFlow v0.3.1</span>
+          <span className="font-mono text-slate-400">VoiceFlow v0.4.0</span>
           <span>
             {installedStorageMb >= 1000
               ? `${(installedStorageMb / 1000).toFixed(1)} GB models on disk`
@@ -1433,7 +1433,7 @@ export default function SettingsView({
               <div>
                 <div className="text-sm font-medium text-white">VoiceFlow Desktop</div>
                 <p className="mt-0.5 text-xs text-slate-400">
-                  Installed version <span className="font-mono text-slate-300">v0.3.1</span>
+                  Installed version <span className="font-mono text-slate-300">v0.4.0</span>
                 </p>
               </div>
 

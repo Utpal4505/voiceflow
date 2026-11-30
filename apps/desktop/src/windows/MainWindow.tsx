@@ -438,7 +438,7 @@ export default function MainWindow() {
       </header>
 
       {/* Auto-Updater Modal (Only shows when an actual update is available) */}
-      <UpdateModal currentVersion="v0.3.1" triggerCheckRef={triggerUpdateCheckRef} />
+      <UpdateModal currentVersion="v0.4.0" triggerCheckRef={triggerUpdateCheckRef} />
 
       {/* Main Content Workspace: stable scrollbar gutter + overflow-x-hidden stops horizontal jump when scrolling/switching tabs */}
       <main className="flex-1 overflow-y-scroll overflow-x-hidden [scrollbar-gutter:stable] px-8 py-6 relative z-10">

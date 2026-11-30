@@ -66,7 +66,7 @@ Ready to run VoiceFlow immediately? Grab the latest release for your platform:
 | :--- | :--- | :--- | :--- |
 | **[VoiceFlow for Mac (Apple Silicon)](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow.dmg)** | `.dmg` | macOS (M1/M2/M3/M4) | **Recommended for Mac.** Hardware Metal GPU acceleration. |
 | **[VoiceFlow Installer](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow-Setup.exe)** | `.exe` (NSIS) | Windows 10/11 | **Recommended for Windows.** Installer with auto-updater. |
-| **[VoiceFlow Portable](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow_0.3.1_x64-setup.zip)** | `.zip` | Windows 10/11 | Portable archive. Extract and run anywhere without admin rights. |
+| **[VoiceFlow Portable](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow_0.4.0_x64-setup.zip)** | `.zip` | Windows 10/11 | Portable archive. Extract and run anywhere without admin rights. |
 
 > [!NOTE]
 > **Windows SmartScreen Note**: Because VoiceFlow is an indie open-source application and has not purchased a \$500/yr enterprise EV code signing certificate, Windows Defender SmartScreen may show an _"Unrecognized app"_ prompt on first launch. Click **"More info"** &rarr; **"Run anyway"**. VoiceFlow binaries are 100% open-source, reproducible, and verifiable.

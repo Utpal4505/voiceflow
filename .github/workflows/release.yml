@@ -162,13 +162,45 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: pnpm --filter @voiceflow/desktop tauri build --bundles nsis
 
-      - name: Read Current Version
+      - name: Read Current Version & Stage Release Assets
         id: pkg_version
         shell: pwsh
         run: |
           $pkg = Get-Content package.json | ConvertFrom-Json
-          Write-Output "version=$($pkg.version)" >> $env:GITHUB_OUTPUT
-          Write-Output "tag_name=v$($pkg.version)" >> $env:GITHUB_OUTPUT
+          $version = $pkg.version
+          Write-Output "version=$version" >> $env:GITHUB_OUTPUT
+          Write-Output "tag_name=v$version" >> $env:GITHUB_OUTPUT
+
+          $nsisDir = "apps/desktop/src-tauri/target/release/bundle/nsis"
+          $setupExe = Join-Path $nsisDir "VoiceFlow_${version}_x64-setup.exe"
+          $sigPath = Join-Path $nsisDir "VoiceFlow_${version}_x64-setup.exe.sig"
+          $setupZip = Join-Path $nsisDir "VoiceFlow_${version}_x64-setup.zip"
+          $genericExe = Join-Path $nsisDir "VoiceFlow-Setup.exe"
+
+          if (Test-Path $setupExe) {
+            Copy-Item -Path $setupExe -Destination $genericExe -Force
+            Compress-Archive -Path $setupExe -DestinationPath $setupZip -Force
+          }
+
+          if (Test-Path $sigPath) {
+            $signature = (Get-Content $sigPath -Raw).Trim()
+            $manifest = @{
+              version = $version
+              notes = "VoiceFlow Release v$version"
+              pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+              platforms = @{
+                "windows-x86_64" = @{
+                  signature = $signature
+                  url = "https://github.com/Utpal4505/voiceflow/releases/download/v$version/VoiceFlow_${version}_x64-setup.exe"
+                }
+                "windows-x86_64-nsis" = @{
+                  signature = $signature
+                  url = "https://github.com/Utpal4505/voiceflow/releases/download/v$version/VoiceFlow_${version}_x64-setup.exe"
+                }
+              }
+            } | ConvertTo-Json -Depth 4
+            Set-Content -Path (Join-Path $nsisDir "latest.json") -Value $manifest -Encoding UTF8
+          }
 
       - name: Upload Windows Artifact (Direct Download from Actions)
         uses: actions/upload-artifact@v4
@@ -188,6 +220,7 @@ jobs:
           prerelease: false
           files: |
             apps/desktop/src-tauri/target/release/bundle/nsis/VoiceFlow_*_x64-setup.exe
-            apps/desktop/src-tauri/target/release/bundle/nsis/VoiceFlow_*_x64.nsis.zip
-            apps/desktop/src-tauri/target/release/bundle/nsis/VoiceFlow_*_x64.nsis.zip.sig
+            apps/desktop/src-tauri/target/release/bundle/nsis/VoiceFlow_*_x64-setup.exe.sig
+            apps/desktop/src-tauri/target/release/bundle/nsis/VoiceFlow_*_x64-setup.zip
+            apps/desktop/src-tauri/target/release/bundle/nsis/VoiceFlow-Setup.exe
             apps/desktop/src-tauri/target/release/bundle/nsis/latest.json

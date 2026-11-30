@@ -106,15 +106,16 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
     // If direct English dictation:
     // Route to Moonshine streaming if available, otherwise Whisper.
     let activeModel = payload.modelId;
-    if (!activeModel) {
-      if (payload.translate) {
+    if (payload.translate) {
+      // Never allow English-only models (e.g. Moonshine or *.en) when translation is requested
+      if (!activeModel || activeModel.startsWith('moonshine') || activeModel.endsWith('.en') || activeModel.includes('.en-')) {
         activeModel = this.modelsService.getMultilingualModelId();
-        this.logger.log(`[Dual-Engine Routing] Translation mode active -> routed to Whisper Multilingual (${activeModel})`);
-      } else {
-        const moonshineAvailable = await this.transcriptionService.getMoonshineAdapter().isAvailable();
-        activeModel = moonshineAvailable ? 'moonshine-small-streaming' : this.modelsService.getActiveModelId();
-        this.logger.log(`[Dual-Engine Routing] Direct English dictation active -> routed to ${activeModel}`);
       }
+      this.logger.log(`[Dual-Engine Routing] Translation mode active -> routed to Whisper Multilingual (${activeModel})`);
+    } else if (!activeModel) {
+      const moonshineAvailable = await this.transcriptionService.getMoonshineAdapter().isAvailable();
+      activeModel = moonshineAvailable ? 'moonshine-small-streaming' : this.modelsService.getActiveModelId();
+      this.logger.log(`[Dual-Engine Routing] Direct English dictation active -> routed to ${activeModel}`);
     }
 
     const session = this.sessionService.startSession(

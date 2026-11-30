@@ -212,7 +212,6 @@ export default function MainWindow() {
     }
 
     startSession(sessionId, {
-      modelId: activeM?.id,
       translate: translateToEnglish,
     });
   }, [startSession, resetSession, models, error]);

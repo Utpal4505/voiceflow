@@ -21,6 +21,7 @@ export interface DownloadProgressPayload {
 
 export interface StartSessionOptions {
   modelId?: string;
+  enginePreference?: "auto" | "whisper";
   language?: string;
   translate?: boolean;
   prompt?: string;
@@ -154,6 +155,7 @@ export function useWebSocket(serverUrl = "http://localhost:3001") {
       socketRef.current.emit("session_start", {
         sessionId,
         modelId: opts.modelId,
+        enginePreference: opts.enginePreference,
         sampleRate: 16000,
         language: opts.language,
         translate: opts.translate,

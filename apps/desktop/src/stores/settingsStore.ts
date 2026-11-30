@@ -3,8 +3,10 @@ import { AudioDevice, getAudioInputDevices, onAudioDeviceChange } from "../utils
 import { isTelemetryEnabled, setTelemetryEnabled } from "../lib/telemetry";
 import { emit, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import { getDefaultShortcutString } from "../utils/platform";
 
 export type WakeWordPhrase = "hey_voiceflow" | "hey_flow" | "both";
+export type EnglishEnginePreference = "auto" | "whisper";
 
 interface WakeWordConfig {
   enabled: boolean;
@@ -29,6 +31,8 @@ interface SettingsState {
   enrollmentInfo: EnrollmentInfo;
   voiceActionsEnabled: boolean;
   translateToEnglish: boolean;
+  englishEnginePreference: EnglishEnginePreference;
+  globalShortcut: string;
   autoSubmitDelayMs: number;
   autoPasteEnabled: boolean;
 
@@ -39,6 +43,8 @@ interface SettingsState {
   setWakeWordSensitivity: (sensitivity: number) => Promise<void>;
   setVoiceActionsEnabled: (enabled: boolean) => void;
   setTranslateToEnglish: (enabled: boolean) => void;
+  setEnglishEnginePreference: (pref: EnglishEnginePreference) => void;
+  setGlobalShortcut: (shortcut: string) => Promise<string>;
   setAutoSubmitDelayMs: (delayMs: number) => void;
   setAutoPasteEnabled: (enabled: boolean) => void;
   refreshDevices: () => Promise<void>;
@@ -53,8 +59,20 @@ const STORAGE_KEY_WW_PHRASE = "voiceflow_wakeword_phrase";
 const STORAGE_KEY_WW_SENSITIVITY = "voiceflow_wakeword_sensitivity";
 const STORAGE_KEY_VOICE_ACTIONS = "voiceflow_voice_actions_enabled";
 const STORAGE_KEY_TRANSLATE = "voiceflow_translate_to_english";
+const STORAGE_KEY_ENGLISH_ENGINE = "voiceflow_english_engine";
+const STORAGE_KEY_SHORTCUT = "voiceflow_global_shortcut";
 const STORAGE_KEY_SUBMIT_DELAY = "voiceflow_auto_submit_delay_ms";
 const STORAGE_KEY_AUTO_PASTE = "voiceflow_auto_paste_enabled";
+
+function loadInitialEnglishEngine(): EnglishEnginePreference {
+  if (typeof window === "undefined") return "auto";
+  return localStorage.getItem(STORAGE_KEY_ENGLISH_ENGINE) === "whisper" ? "whisper" : "auto";
+}
+
+function loadInitialShortcut(): string {
+  if (typeof window === "undefined") return getDefaultShortcutString();
+  return localStorage.getItem(STORAGE_KEY_SHORTCUT) || getDefaultShortcutString();
+}
 
 function loadInitialSubmitDelay(): number {
   if (typeof window === "undefined") return 2200;
@@ -98,11 +116,19 @@ function startGlobalDeviceMonitoring() {
   useSettingsStore.getState().refreshDevices();
   useSettingsStore.getState().refreshEnrollment();
 
-  // 2. Sync initial wake word configuration into Rust
+  // 2. Sync initial wake word configuration & saved shortcut from Rust disk config
   const initialWw = loadInitialWakeWordState();
   if (initialWw.enabled) {
     syncWakeWordToRust(initialWw.enabled, initialWw.phrase, initialWw.sensitivity);
   }
+  invoke<string>("get_global_shortcut")
+    .then((rustShortcut) => {
+      if (rustShortcut) {
+        localStorage.setItem(STORAGE_KEY_SHORTCUT, rustShortcut);
+        useSettingsStore.setState({ globalShortcut: rustShortcut });
+      }
+    })
+    .catch(() => {});
 
   // 3. Hardware change listener (Bluetooth connects/disconnects, USB mics)
   onAudioDeviceChange(() => {
@@ -142,6 +168,20 @@ function startGlobalDeviceMonitoring() {
     listen<{ enabled: boolean }>("settings:translate-changed", (event) => {
       if (typeof event.payload?.enabled === "boolean") {
         useSettingsStore.setState({ translateToEnglish: event.payload.enabled });
+      }
+    }).catch(() => {});
+
+    listen<{ preference: EnglishEnginePreference }>("settings:english-engine-changed", (event) => {
+      const pref = event.payload?.preference;
+      if (pref === "auto" || pref === "whisper") {
+        useSettingsStore.setState({ englishEnginePreference: pref });
+      }
+    }).catch(() => {});
+
+    listen<string>("settings:shortcut-changed", (event) => {
+      if (event.payload) {
+        localStorage.setItem(STORAGE_KEY_SHORTCUT, event.payload);
+        useSettingsStore.setState({ globalShortcut: event.payload });
       }
     }).catch(() => {});
 
@@ -185,6 +225,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   wakeWordSensitivity: initialWw.sensitivity,
   voiceActionsEnabled: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_VOICE_ACTIONS) !== "false" : true,
   translateToEnglish: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_TRANSLATE) === "true" : false,
+  englishEnginePreference: loadInitialEnglishEngine(),
+  globalShortcut: loadInitialShortcut(),
   autoSubmitDelayMs: loadInitialSubmitDelay(),
   autoPasteEnabled: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_AUTO_PASTE) !== "false" : true,
   enrollmentInfo: {
@@ -227,6 +269,23 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     } catch {
       // In browser preview
     }
+  },
+
+  setEnglishEnginePreference: (preference: EnglishEnginePreference) => {
+    localStorage.setItem(STORAGE_KEY_ENGLISH_ENGINE, preference);
+    set({ englishEnginePreference: preference });
+    try {
+      emit("settings:english-engine-changed", { preference }).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  setGlobalShortcut: async (shortcut: string) => {
+    const canonical = await invoke<string>("set_global_shortcut", { shortcut });
+    localStorage.setItem(STORAGE_KEY_SHORTCUT, canonical);
+    set({ globalShortcut: canonical });
+    return canonical;
   },
 
   setAutoSubmitDelayMs: (delayMs: number) => {

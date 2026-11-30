@@ -1,6 +1,7 @@
 pub mod autostart;
 pub mod context;
 pub mod insertion;
+pub mod shortcut_config;
 pub mod window;
 #[cfg(target_os = "windows")]
 pub mod keyboard_hook;
@@ -453,32 +454,88 @@ fn insert_text(app: AppHandle, text: String) -> Result<(), String> {
     Ok(())
 }
 
-fn is_dictation_shortcut(shortcut: &Shortcut) -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        // On macOS: Avoid Command+Space (which is hardwired to Spotlight / Siri)
-        // Support Option+Space (Alt+Space) and Control+Space
-        if let Ok(target) = Shortcut::from_str("Alt+Space") {
-            if shortcut == &target {
-                return true;
-            }
+fn is_dictation_shortcut(app: &AppHandle, shortcut: &Shortcut) -> bool {
+    let state = app.state::<AppState>();
+    let current = match state.active_shortcut.lock() {
+        Ok(guard) => guard.clone(),
+        Err(_) => shortcut_config::default_shortcut_str().to_string(),
+    };
+    if let Ok(target) = Shortcut::from_str(&current) {
+        if shortcut == &target {
+            return true;
         }
-        if let Ok(target) = Shortcut::from_str("Control+Space") {
-            if shortcut == &target {
-                return true;
-            }
-        }
-        false
     }
-    #[cfg(not(target_os = "macos"))]
+    false
+}
+
+#[tauri::command]
+fn get_global_shortcut(app: AppHandle) -> String {
+    let state = app.state::<AppState>();
+    match state.active_shortcut.lock() {
+        Ok(guard) => guard.clone(),
+        Err(_) => shortcut_config::default_shortcut_str().to_string(),
+    }
+}
+
+#[tauri::command]
+fn set_shortcut_recording_paused(app: AppHandle, paused: bool) {
+    #[cfg(target_os = "windows")]
     {
-        if let Ok(target) = Shortcut::from_str("Control+Space") {
-            if shortcut == &target {
-                return true;
+        let _ = app;
+        keyboard_hook::set_recording_paused(paused);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if paused {
+            let _ = app.global_shortcut().unregister_all();
+        } else {
+            let current = get_global_shortcut(app.clone());
+            if let Ok(s) = Shortcut::from_str(&current) {
+                let _ = app.global_shortcut().register(s);
             }
         }
-        false
     }
+}
+
+#[tauri::command]
+fn set_global_shortcut(app: AppHandle, shortcut: String) -> Result<String, String> {
+    let spec = shortcut_config::parse_shortcut(&shortcut)?;
+    let previous = get_global_shortcut(app.clone());
+
+    #[cfg(target_os = "windows")]
+    {
+        keyboard_hook::update_shortcut(&spec);
+        keyboard_hook::set_recording_paused(false);
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let tauri_shortcut = Shortcut::from_str(&spec.canonical)
+            .map_err(|_| format!("Invalid shortcut: {}", spec.canonical))?;
+        let _ = app.global_shortcut().unregister_all();
+        if let Err(err) = app.global_shortcut().register(tauri_shortcut) {
+            if let Ok(prev_shortcut) = Shortcut::from_str(&previous) {
+                let _ = app.global_shortcut().register(prev_shortcut);
+            }
+            return Err(format!(
+                "Could not register shortcut '{}': {}. Another app may be using it.",
+                spec.canonical, err
+            ));
+        }
+    }
+
+    shortcut_config::save_shortcut(&spec.canonical)?;
+
+    let state = app.state::<AppState>();
+    if let Ok(mut guard) = state.active_shortcut.lock() {
+        *guard = spec.canonical.clone();
+    }
+
+    tray::update_tray_shortcut(&spec.canonical);
+    let _ = app.emit("settings:shortcut-changed", &spec.canonical);
+
+    println!("[Shortcut] Changed global shortcut from '{}' to '{}'", previous, spec.canonical);
+    Ok(spec.canonical)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -497,14 +554,14 @@ pub fn run() {
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| {
-                    if is_dictation_shortcut(shortcut) {
-                        #[cfg(target_os = "macos")]
+                    if is_dictation_shortcut(app, shortcut) {
+                        #[cfg(not(target_os = "windows"))]
                         {
                             if event.state() == ShortcutState::Pressed {
                                 toggle_overlay(app.clone());
                             }
                         }
-                        #[cfg(not(target_os = "macos"))]
+                        #[cfg(target_os = "windows")]
                         {
                             // On Windows, WH_KEYBOARD_LL in keyboard_hook.rs provides 100% reliable
                             // OS-level intercept and hardware push-to-talk release detection.
@@ -552,24 +609,20 @@ pub fn run() {
                     }
                 }
             }
-            #[cfg(target_os = "macos")]
+            let saved_shortcut = shortcut_config::load_saved_shortcut();
+            #[cfg(not(target_os = "windows"))]
             {
-                // Register both Option+Space and Control+Space on macOS to never collide with Spotlight (Cmd+Space)
-                if let Ok(shortcut) = Shortcut::from_str("Alt+Space") {
-                    let _ = app.global_shortcut().register(shortcut);
-                }
-                if let Ok(shortcut) = Shortcut::from_str("Control+Space") {
-                    let _ = app.global_shortcut().register(shortcut);
-                }
-            }
-            #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-            {
-                if let Ok(shortcut) = Shortcut::from_str("Control+Space") {
+                if let Ok(shortcut) = Shortcut::from_str(&saved_shortcut) {
                     let _ = app.global_shortcut().register(shortcut);
                 }
             }
             #[cfg(target_os = "windows")]
-            keyboard_hook::init_keyboard_hook(app.handle().clone());
+            {
+                if let Ok(spec) = shortcut_config::parse_shortcut(&saved_shortcut) {
+                    keyboard_hook::update_shortcut(&spec);
+                }
+                keyboard_hook::init_keyboard_hook(app.handle().clone());
+            }
 
             let args: Vec<String> = std::env::args().collect();
             let is_minimized = args.iter().any(|arg| arg == "--minimized" || arg == "--autostart");
@@ -610,7 +663,10 @@ pub fn run() {
             get_wake_word_preroll_audio,
             set_wake_word_os_suspended,
             parse_voice_action,
-            execute_voice_action
+            execute_voice_action,
+            get_global_shortcut,
+            set_global_shortcut,
+            set_shortcut_recording_paused
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

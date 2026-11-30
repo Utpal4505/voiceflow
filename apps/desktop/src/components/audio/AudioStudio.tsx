@@ -22,6 +22,7 @@ import { trackMicrophoneSettingsOpened } from "../../lib/telemetry";
 import WaveformBars from "../overlay/WaveformBars";
 import { useHistoryStore, HistoryItem } from "../../stores/historyStore";
 import { getShortcutDisplay } from "../../utils/platform";
+import type { EnglishEnginePreference } from "../../stores/settingsStore";
 
 interface Props {
   selectedDeviceId: string;
@@ -35,9 +36,12 @@ interface Props {
   hardwareProfile: any;
   activeModel?: ModelInfo;
   translateToEnglish: boolean;
+  englishEnginePreference: EnglishEnginePreference;
+  globalShortcut: string;
   onToggleTranslate: (enabled: boolean) => void;
   onNavigateHistory?: () => void;
   onNavigateEngines?: () => void;
+  onNavigateShortcut?: () => void;
   liveText?: string;
   sessionState?: string;
   onClearText?: () => void;
@@ -54,9 +58,12 @@ export default function AudioStudio({
   onToggleDictation,
   activeModel,
   translateToEnglish,
+  englishEnginePreference,
+  globalShortcut,
   onToggleTranslate,
   onNavigateHistory,
   onNavigateEngines,
+  onNavigateShortcut,
   liveText = "",
   sessionState = "idle",
   onClearText,
@@ -64,7 +71,7 @@ export default function AudioStudio({
   const { history } = useHistoryStore();
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copiedPad, setCopiedPad] = useState(false);
-  const shortcutInfo = getShortcutDisplay();
+  const shortcutInfo = getShortcutDisplay(globalShortcut);
 
   const recentItems = history.slice(0, 4);
 
@@ -506,18 +513,28 @@ export default function AudioStudio({
             </div>
             <div className="flex flex-col">
               <span className="text-[11px] font-medium text-slate-400">
-                {translateToEnglish ? "Translation engine" : "English streaming engine"}
+                {translateToEnglish
+                  ? "Translation engine"
+                  : englishEnginePreference === "whisper"
+                  ? "English Whisper engine"
+                  : "English streaming engine"}
               </span>
               <span className="text-sm font-semibold text-white">
                 {translateToEnglish
                   ? activeModel && activeModel.languages === "multilingual"
                     ? `Whisper ${activeModel.name}`
                     : "Whisper Base (Multilingual)"
+                  : englishEnginePreference === "whisper"
+                  ? activeModel && activeModel.id !== "moonshine-small-streaming"
+                    ? `Whisper ${activeModel.name}`
+                    : "Whisper (Installed model)"
                   : "Moonshine v2 Small"}
               </span>
               <span className="text-[11px] text-slate-500">
                 {translateToEnglish
                   ? "Auto-detect any language into fluent English"
+                  : englishEnginePreference === "whisper"
+                  ? "Whisper-only override active for English dictation"
                   : "135 MB · Real-time word-by-word streaming"}
               </span>
             </div>
@@ -527,8 +544,12 @@ export default function AudioStudio({
         </div>
 
         {/* Global Typing Shortcut Card */}
-        <div className="surface-card rounded-2xl p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
+        <div
+          onClick={onNavigateShortcut}
+          className="surface-card surface-card-hover rounded-2xl p-5 flex flex-col gap-3 cursor-pointer transition"
+          title="Click to change global shortcut in Settings"
+        >
+          <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Keyboard className="h-4 w-4 text-[#FF5722]" />
               <span className="text-xs font-semibold text-white">
@@ -536,14 +557,20 @@ export default function AudioStudio({
               </span>
             </div>
             <div className="flex items-center gap-1 font-mono text-xs font-semibold text-white">
-              <kbd className="vf-keycap">{shortcutInfo.modKey}</kbd>
-              <span className="text-slate-400 font-bold">+</span>
-              <kbd className="vf-keycap">{shortcutInfo.key}</kbd>
+              {shortcutInfo.parts.map((part, idx) => (
+                <span key={`${part}-${idx}`} className="inline-flex items-center gap-1">
+                  {idx > 0 && <span className="text-slate-400 font-bold">+</span>}
+                  <kbd className="vf-keycap">{part}</kbd>
+                </span>
+              ))}
             </div>
           </div>
-          <p className="text-[11px] text-slate-400 leading-relaxed">
-            {shortcutInfo.description}
-          </p>
+          <div className="flex items-end justify-between gap-3">
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              {shortcutInfo.description}
+            </p>
+            <span className="text-[11px] font-semibold text-[#FF5722] shrink-0">Change</span>
+          </div>
         </div>
       </div>
     </div>

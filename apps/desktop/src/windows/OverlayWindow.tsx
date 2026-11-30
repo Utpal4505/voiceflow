@@ -363,7 +363,7 @@ export default function OverlayWindow() {
     lastTranscriptLenRef.current = 0;
     setCountdownSeconds(null);
 
-    const { translateToEnglish } = useSettingsStore.getState();
+    const { translateToEnglish, englishEnginePreference } = useSettingsStore.getState();
 
     const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
     trackSpeechStarted({
@@ -388,6 +388,7 @@ export default function OverlayWindow() {
 
     startSession(sessionId, {
       translate: translateToEnglish,
+      enginePreference: englishEnginePreference,
     });
 
     // Pillar 1: One-Breath Seamless Dictation - flush trailing pre-roll PCM audio chunk #0

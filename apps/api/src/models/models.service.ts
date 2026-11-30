@@ -54,6 +54,20 @@ export class ModelsService implements OnModuleInit {
     return 'base';
   }
 
+  getEnglishWhisperModelId(): WhisperModelId {
+    const installedWhisper = this.getModels().filter(
+      (m) => m.installed && m.id !== 'moonshine-small-streaming',
+    );
+    const activeMatch = installedWhisper.find((m) => m.id === this.activeModelId);
+    if (activeMatch) {
+      return activeMatch.id;
+    }
+    if (installedWhisper.length > 0) {
+      return installedWhisper[0].id;
+    }
+    return 'base';
+  }
+
   setActiveModel(modelId: WhisperModelId): void {
     this.activeModelId = modelId;
     this.logger.log(`Active model changed to: ${modelId}`);

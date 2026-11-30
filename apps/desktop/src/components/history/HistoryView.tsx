@@ -37,12 +37,13 @@ function formatTime(timestamp: number): string {
 export default function HistoryView() {
   const { history, removeHistoryItem, clearHistory } = useHistoryStore();
   const autoPasteEnabled = useSettingsStore((s) => s.autoPasteEnabled);
+  const globalShortcut = useSettingsStore((s) => s.globalShortcut);
   const [searchTerm, setSearchTerm] = useState("");
   const [modeFilter, setModeFilter] = useState<ModeFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [confirmingClear, setConfirmingClear] = useState(false);
-  const shortcutInfo = getShortcutDisplay();
+  const shortcutInfo = getShortcutDisplay(globalShortcut);
 
   const totalWords = useMemo(
     () => history.reduce((sum, item) => sum + (item.wordCount || 0), 0),
@@ -259,9 +260,12 @@ export default function HistoryView() {
             ) : (
               <>
                 <span>Press</span>
-                <kbd className="vf-keycap">{shortcutInfo.modKey}</kbd>
-                <span className="text-slate-500 font-bold">+</span>
-                <kbd className="vf-keycap">{shortcutInfo.key}</kbd>
+                {shortcutInfo.parts.map((part, idx) => (
+                  <span key={`${part}-${idx}`} className="inline-flex items-center gap-1">
+                    {idx > 0 && <span className="text-slate-500 font-bold">+</span>}
+                    <kbd className="vf-keycap">{part}</kbd>
+                  </span>
+                ))}
                 <span>anywhere to start voice typing.</span>
               </>
             )}

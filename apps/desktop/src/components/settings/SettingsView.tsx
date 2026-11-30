@@ -20,6 +20,7 @@ import {
   Power,
   Radio,
   RefreshCw,
+  RotateCcw,
   Sliders,
   Sparkles,
   Square,
@@ -30,7 +31,12 @@ import {
 import { useAudio } from "../../hooks/useAudio";
 import { trackMicrophoneSettingsOpened, trackSettingsChanged } from "../../lib/telemetry";
 import { useSettingsStore, WakeWordPhrase } from "../../stores/settingsStore";
-import { getShortcutDisplay, isMac } from "../../utils/platform";
+import {
+  getDefaultShortcutString,
+  getShortcutDisplay,
+  isMac,
+  keyboardEventToShortcutString,
+} from "../../utils/platform";
 import VoiceCalibrationModal from "./VoiceCalibrationModal";
 
 export type SettingsSection =
@@ -216,10 +222,14 @@ export default function SettingsView({
     enrollmentInfo,
     voiceActionsEnabled,
     translateToEnglish,
+    englishEnginePreference,
+    globalShortcut,
     autoSubmitDelayMs,
     autoPasteEnabled,
     setVoiceActionsEnabled,
     setTranslateToEnglish,
+    setEnglishEnginePreference,
+    setGlobalShortcut,
     setAutoSubmitDelayMs,
     setAutoPasteEnabled,
     setWakeWordEnabled,
@@ -233,6 +243,9 @@ export default function SettingsView({
   const [isTestingMic, setIsTestingMic] = useState(false);
   const [isCalibrateOpen, setIsCalibrateOpen] = useState(false);
   const [showAdvancedModels, setShowAdvancedModels] = useState(false);
+  const [isRecordingShortcut, setIsRecordingShortcut] = useState(false);
+  const [shortcutError, setShortcutError] = useState<string | null>(null);
+  const [shortcutSavedFeedback, setShortcutSavedFeedback] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<
     "idle" | "checking" | "up-to-date" | "available" | "error"
   >("idle");
@@ -251,7 +264,58 @@ export default function SettingsView({
     if (activeSection !== "audio" && isTestingMic) {
       setIsTestingMic(false);
     }
-  }, [activeSection, isTestingMic]);
+    if (activeSection !== "system" && isRecordingShortcut) {
+      setIsRecordingShortcut(false);
+    }
+  }, [activeSection, isTestingMic, isRecordingShortcut]);
+
+  useEffect(() => {
+    if (!isRecordingShortcut) {
+      return;
+    }
+
+    invoke("set_shortcut_recording_paused", { paused: true }).catch(() => {});
+
+    const onKeyDown = async (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+        setIsRecordingShortcut(false);
+        setShortcutError(null);
+        return;
+      }
+
+      const parsed = keyboardEventToShortcutString(e);
+      if (!parsed) {
+        return;
+      }
+
+      if (!parsed.ok) {
+        setShortcutError(parsed.error);
+        return;
+      }
+
+      try {
+        await setGlobalShortcut(parsed.shortcut);
+        setShortcutError(null);
+        setIsRecordingShortcut(false);
+        setShortcutSavedFeedback(true);
+        trackSettingsChanged("globalShortcut", parsed.shortcut);
+        setTimeout(() => setShortcutSavedFeedback(false), 2500);
+      } catch (err) {
+        setShortcutError(
+          err instanceof Error ? err.message : String(err || "Shortcut could not be registered.")
+        );
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      invoke("set_shortcut_recording_paused", { paused: false }).catch(() => {});
+    };
+  }, [isRecordingShortcut, setGlobalShortcut]);
 
   function selectSection(section: SettingsSection) {
     setActiveSection(section);
@@ -289,13 +353,17 @@ export default function SettingsView({
 
   const threadCount = hardwareProfile?.optimalThreads || 8;
   const coreCount = hardwareProfile?.logicalCores || threadCount;
-  const shortcut = getShortcutDisplay();
+  const shortcut = getShortcutDisplay(globalShortcut);
+  const defaultShortcut = getDefaultShortcutString();
 
   const installedStorageMb = models
     .filter((m) => m.installed)
     .reduce((sum, m) => sum + m.sizeMb, 0);
 
   const moonshineModel = models.find((m) => m.id === "moonshine-small-streaming");
+  const activeWhisperModel =
+    models.find((m) => m.active && m.id !== "moonshine-small-streaming" && m.installed) ||
+    models.find((m) => m.id !== "moonshine-small-streaming" && m.installed);
   const activeMultilingualModel =
     models.find((m) => m.active && m.languages === "multilingual" && m.installed) ||
     models.find((m) => m.languages === "multilingual" && m.installed);
@@ -438,7 +506,9 @@ export default function SettingsView({
                   <div>
                     <div className="text-sm font-semibold text-white">Direct English</div>
                     <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                      Streams words in real time with Moonshine v2 for instant English typing.
+                      {englishEnginePreference === "whisper"
+                        ? `Uses your selected Whisper model (${activeWhisperModel?.name || "Base"}) for English dictation.`
+                        : "Streams words in real time with Moonshine v2 for instant English typing."}
                     </p>
                   </div>
                 </button>
@@ -842,6 +912,97 @@ export default function SettingsView({
               </span>
             </div>
 
+            {/* English Dictation Engine Mode */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-baseline justify-between gap-4">
+                <span className="text-sm font-medium text-white">English dictation engine (EN mode)</span>
+                <span className="text-[11px] text-slate-400">
+                  Active:{" "}
+                  <span className="text-slate-200 font-medium">
+                    {englishEnginePreference === "whisper"
+                      ? `Whisper (${activeWhisperModel?.name || "Base"})`
+                      : moonshineModel?.installed
+                      ? "Moonshine v2 Streaming"
+                      : `Whisper fallback (${activeWhisperModel?.name || "Base"})`}
+                  </span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEnglishEnginePreference("auto");
+                    trackSettingsChanged("english_engine_preference", "auto");
+                  }}
+                  className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
+                    englishEnginePreference === "auto"
+                      ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
+                      : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                      <Zap className="h-3 w-3 text-[#FF5722]" />
+                      Auto (Default)
+                    </span>
+                    <span
+                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
+                        englishEnginePreference === "auto" ? "border-[#FF5722]" : "border-white/25"
+                      }`}
+                    >
+                      {englishEnginePreference === "auto" && (
+                        <span className="h-2 w-2 rounded-full bg-[#FF5722]" />
+                      )}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-sm font-semibold text-white">Moonshine v2 Streaming</div>
+                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                      Streams live words in English mode (135 MB) and switches to Whisper automatically for translation.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEnglishEnginePreference("whisper");
+                    trackSettingsChanged("english_engine_preference", "whisper");
+                  }}
+                  className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
+                    englishEnginePreference === "whisper"
+                      ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
+                      : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                      <Globe className="h-3 w-3 text-slate-300" />
+                      Whisper Only
+                    </span>
+                    <span
+                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
+                        englishEnginePreference === "whisper" ? "border-[#FF5722]" : "border-white/25"
+                      }`}
+                    >
+                      {englishEnginePreference === "whisper" && (
+                        <span className="h-2 w-2 rounded-full bg-[#FF5722]" />
+                      )}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-sm font-semibold text-white">Force Whisper for English</div>
+                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                      Always transcribe with your active Whisper model ({activeWhisperModel?.name || "Base"}) even in EN mode.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
             {/* Primary English Streaming Engine */}
             <div className="rounded-xl border border-white/[0.08] bg-[#181818] p-4 flex items-center justify-between gap-4">
               <div className="flex items-start gap-3">
@@ -861,7 +1022,11 @@ export default function SettingsView({
                 </div>
               </div>
 
-              {moonshineModel?.installed ? (
+              {englishEnginePreference === "whisper" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 text-xs font-medium text-slate-300 shrink-0">
+                  Bypassed (Whisper active)
+                </span>
+              ) : moonshineModel?.installed ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400 shrink-0">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   Ready
@@ -874,11 +1039,17 @@ export default function SettingsView({
             {/* Translation Quality Tiers (Whisper Multilingual) */}
             <div className="flex flex-col gap-3">
               <div className="flex items-baseline justify-between">
-                <span className="text-sm font-medium text-white">Translation engine quality (TR→EN)</span>
+                <span className="text-sm font-medium text-white">
+                  {englishEnginePreference === "whisper"
+                    ? "Whisper model tiers (EN & TR→EN)"
+                    : "Translation engine quality (TR→EN)"}
+                </span>
                 <span className="text-[11px] text-slate-400">
                   Active:{" "}
                   <span className="text-slate-200 font-medium">
-                    {activeMultilingualModel?.name || "Base"}
+                    {(englishEnginePreference === "whisper"
+                      ? activeWhisperModel?.name
+                      : activeMultilingualModel?.name) || "Base"}
                   </span>
                 </span>
               </div>
@@ -1101,8 +1272,8 @@ export default function SettingsView({
 
               {/* Global Hotkey */}
               <div className="flex flex-col gap-3 p-4">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3 min-w-0">
                     <Keyboard className="h-4 w-4 text-[#FF5722] shrink-0" />
                     <div>
                       <div className="text-sm font-medium text-white">Global dictation shortcut</div>
@@ -1111,12 +1282,89 @@ export default function SettingsView({
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <kbd className="vf-keycap">{shortcut.modKey}</kbd>
-                    <span className="text-xs text-slate-500 font-bold">+</span>
-                    <kbd className="vf-keycap">{shortcut.key}</kbd>
+
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <div className="flex items-center gap-1">
+                      {shortcut.parts.map((part, idx) => (
+                        <span key={`${part}-${idx}`} className="inline-flex items-center gap-1">
+                          {idx > 0 && <span className="text-xs text-slate-500 font-bold">+</span>}
+                          <kbd className="vf-keycap">{part}</kbd>
+                        </span>
+                      ))}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShortcutError(null);
+                        setShortcutSavedFeedback(false);
+                        setIsRecordingShortcut((prev) => !prev);
+                      }}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                        isRecordingShortcut
+                          ? "border-[#FF5722]/60 bg-[#FF5722]/15 text-[#FF7A50]"
+                          : "border-white/[0.1] bg-[#141414] hover:bg-white/[0.08] text-slate-200"
+                      }`}
+                    >
+                      {isRecordingShortcut ? "Cancel (Esc)" : "Change"}
+                    </button>
+
+                    {globalShortcut !== defaultShortcut && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            setIsRecordingShortcut(false);
+                            setShortcutError(null);
+                            await setGlobalShortcut(defaultShortcut);
+                            setShortcutSavedFeedback(true);
+                            trackSettingsChanged("globalShortcut", defaultShortcut);
+                            setTimeout(() => setShortcutSavedFeedback(false), 2500);
+                          } catch (err) {
+                            setShortcutError(
+                              err instanceof Error ? err.message : String(err || "Could not reset shortcut.")
+                            );
+                          }
+                        }}
+                        title={`Reset to default (${defaultShortcut})`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#141414] hover:bg-white/[0.08] px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200 transition cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Reset</span>
+                      </button>
+                    )}
                   </div>
                 </div>
+
+                {isRecordingShortcut && (
+                  <div className="ml-7 rounded-lg border border-[#FF5722]/40 bg-[#FF5722]/[0.08] px-3 py-2 text-xs text-[#FF8A65] flex items-center justify-between gap-2">
+                    <span>
+                      Press your new key combination (e.g.{" "}
+                      <span className="font-mono text-white">
+                        {isMac() ? "Option+Space or Ctrl+Shift+D" : "Ctrl+Space, Alt+Space, or F9"}
+                      </span>
+                      )…
+                    </span>
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-slate-300">
+                      Listening
+                    </span>
+                  </div>
+                )}
+
+                {shortcutError && (
+                  <div className="ml-7 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300 flex items-center gap-2">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />
+                    <span>{shortcutError}</span>
+                  </div>
+                )}
+
+                {shortcutSavedFeedback && !shortcutError && (
+                  <div className="ml-7 inline-flex items-center gap-1.5 text-xs text-emerald-400">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Global shortcut updated across desktop & system tray.</span>
+                  </div>
+                )}
+
                 <p className="pl-7 text-xs text-slate-400 leading-relaxed">{shortcut.description}</p>
               </div>
             </div>
@@ -1170,7 +1418,11 @@ export default function SettingsView({
                   <Languages className="h-3.5 w-3.5 text-slate-500" />
                   Routing engines
                 </span>
-                <span className="font-mono text-slate-200">Moonshine v2 (EN) / Whisper (TR→EN)</span>
+                <span className="font-mono text-slate-200">
+                  {englishEnginePreference === "whisper"
+                    ? `Whisper only (${activeWhisperModel?.name || "Base"})`
+                    : "Moonshine v2 (EN) / Whisper (TR→EN)"}
+                </span>
               </div>
             </div>
 

@@ -18,6 +18,7 @@ import { WhisperModelId } from '@voiceflow/contracts';
 interface SessionStartPayload {
   sessionId: string;
   modelId?: WhisperModelId;
+  enginePreference?: 'auto' | 'whisper';
   sampleRate?: number;
   language?: string;
   translate?: boolean;
@@ -101,10 +102,9 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.transcriptionService.cancel(payload.sessionId);
 
     // Smart Dual-Engine Routing:
-    // If translation is requested (Any Language -> English):
-    // Automatically route to Whisper Multilingual model (e.g. ggml-base.bin)
-    // If direct English dictation:
-    // Route to Moonshine streaming if available, otherwise Whisper.
+    // - If translation is requested (Any Language -> English): always route to Whisper Multilingual.
+    // - If English dictation: use selected Whisper model when enginePreference === 'whisper',
+    //   otherwise route to Moonshine streaming when available.
     let activeModel = payload.modelId;
     if (payload.translate) {
       // Never allow English-only models (e.g. Moonshine or *.en) when translation is requested
@@ -113,9 +113,14 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
       }
       this.logger.log(`[Dual-Engine Routing] Translation mode active -> routed to Whisper Multilingual (${activeModel})`);
     } else if (!activeModel) {
-      const moonshineAvailable = await this.transcriptionService.getMoonshineAdapter().isAvailable();
-      activeModel = moonshineAvailable ? 'moonshine-small-streaming' : this.modelsService.getActiveModelId();
-      this.logger.log(`[Dual-Engine Routing] Direct English dictation active -> routed to ${activeModel}`);
+      if (payload.enginePreference === 'whisper') {
+        activeModel = this.modelsService.getEnglishWhisperModelId();
+        this.logger.log(`[Dual-Engine Routing] Whisper-only English override active -> routed to ${activeModel}`);
+      } else {
+        const moonshineAvailable = await this.transcriptionService.getMoonshineAdapter().isAvailable();
+        activeModel = moonshineAvailable ? 'moonshine-small-streaming' : this.modelsService.getEnglishWhisperModelId();
+        this.logger.log(`[Dual-Engine Routing] Direct English dictation active -> routed to ${activeModel}`);
+      }
     }
 
     const session = this.sessionService.startSession(

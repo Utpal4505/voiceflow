@@ -71,6 +71,8 @@ export default function MainWindow() {
     setSelectedDeviceId,
     translateToEnglish,
     setTranslateToEnglish,
+    englishEnginePreference,
+    globalShortcut,
     initDeviceListener,
   } = useSettingsStore();
 
@@ -186,7 +188,7 @@ export default function MainWindow() {
     startTimeRef.current = Date.now();
     hasInsertedRef.current = false;
 
-    const { translateToEnglish } = useSettingsStore.getState();
+    const { translateToEnglish, englishEnginePreference } = useSettingsStore.getState();
 
     const activeM = models.find((m) => m.active);
     trackSpeechStarted({
@@ -213,6 +215,7 @@ export default function MainWindow() {
 
     startSession(sessionId, {
       translate: translateToEnglish,
+      enginePreference: englishEnginePreference,
     });
   }, [startSession, resetSession, models, error]);
 
@@ -452,10 +455,16 @@ export default function MainWindow() {
             hardwareProfile={hardwareProfile}
             activeModel={activeModel}
             translateToEnglish={translateToEnglish}
+            englishEnginePreference={englishEnginePreference}
+            globalShortcut={globalShortcut}
             onToggleTranslate={setTranslateToEnglish}
             onNavigateHistory={() => setActiveTab("history")}
             onNavigateEngines={() => {
               setSettingsSection("engines");
+              setActiveTab("settings");
+            }}
+            onNavigateShortcut={() => {
+              setSettingsSection("system");
               setActiveTab("settings");
             }}
             liveText={liveText}

@@ -21,16 +21,16 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://voiceflow.app"),
-  title: "VoiceFlow — 100% Offline AI Voice Typing for Windows & Mac",
+  title: "VoiceFlow — 100% Offline AI Voice Typing for Windows",
   description:
-    "Type at the speed of thought. Press Ctrl + Space anywhere on Windows or Mac. Powered by local CPU-accelerated OpenAI Whisper. 100% private, zero cloud, zero subscriptions.",
+    "Type at the speed of thought. Press Ctrl + Space anywhere on Windows. Powered by local CPU-accelerated Moonshine v2 & OpenAI Whisper. 100% private, zero cloud, zero subscriptions.",
   keywords: [
     "voice typing",
     "offline dictation",
     "OpenAI Whisper",
+    "Moonshine AI",
     "Windows speech to text",
-    "Mac speech to text",
-    "macOS dictation",
+    "Windows voice typing",
     "local AI",
     "whisper.cpp",
     "VoiceFlow",
@@ -42,9 +42,9 @@ export const metadata: Metadata = {
     apple: "/logo.svg",
   },
   openGraph: {
-    title: "VoiceFlow — 100% Offline AI Voice Typing for Windows & Mac",
+    title: "VoiceFlow — 100% Offline AI Voice Typing for Windows",
     description:
-      "Type at the speed of thought. Press Ctrl + Space anywhere on Windows or Mac. Powered by local CPU-accelerated OpenAI Whisper. Zero audio leaves your computer.",
+      "Type at the speed of thought. Press Ctrl + Space anywhere on Windows. Powered by local Moonshine v2 & OpenAI Whisper. Zero audio leaves your computer.",
     url: "https://voiceflow.app",
     siteName: "VoiceFlow",
     locale: "en_US",
@@ -54,15 +54,15 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "VoiceFlow — 100% Offline AI Voice Typing for Windows & Mac",
+        alt: "VoiceFlow — 100% Offline AI Voice Typing for Windows",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "VoiceFlow — 100% Offline AI Voice Typing for Windows & Mac",
+    title: "VoiceFlow — 100% Offline AI Voice Typing for Windows",
     description:
-      "Type at the speed of thought. Press Ctrl + Space anywhere on Windows or Mac. 100% private, zero cloud.",
+      "Type at the speed of thought. Press Ctrl + Space anywhere on Windows. 100% private, zero cloud.",
     images: ["/og-image.png"],
   },
 };
@@ -71,7 +71,7 @@ const softwareApplicationSchema = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   name: "VoiceFlow",
-  operatingSystem: "Windows 10, Windows 11 (64-bit), macOS 12+ (Apple Silicon & Intel)",
+  operatingSystem: "Windows 10, Windows 11 (64-bit)",
   applicationCategory: "ProductivityApplication",
   applicationSubCategory: "Speech Recognition & Dictation",
   offers: {
@@ -80,7 +80,7 @@ const softwareApplicationSchema = {
     priceCurrency: "USD",
   },
   description:
-    "100% Offline AI Voice Typing for Windows & Mac. Press your custom global shortcut anywhere to dictate instantly with local Moonshine v2 streaming and OpenAI Whisper translation. Zero audio leaves your computer.",
+    "100% Offline AI Voice Typing for Windows. Press your custom global shortcut anywhere to dictate instantly with local Moonshine v2 streaming and OpenAI Whisper translation. Zero audio leaves your computer.",
   softwareVersion: "0.4.0",
   fileSize: "25MB - 35MB",
   downloadUrl:
@@ -90,7 +90,7 @@ const softwareApplicationSchema = {
     "100% offline speech recognition",
     "Dual-engine routing with Moonshine v2 streaming and OpenAI Whisper",
     "Customizable global shortcut and push-to-talk",
-    "Cross-platform support for Windows and macOS",
+    "Native Windows 10 & 11 support",
     "Zero cloud telemetry and volatile RAM audio processing",
     "Stealth HUD with window focus preservation",
     "Local encrypted SQLite history vault",

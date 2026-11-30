@@ -5,21 +5,13 @@ import { motion } from "framer-motion";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 import { triggerDownloadToast } from "./DownloadToast";
 import { VoiceFlowLogo } from "./VoiceFlowLogo";
-import {
-  WindowsIcon,
-  AppleIcon,
-  MicrosoftStoreIcon,
-  DOWNLOAD_URLS,
-  useDetectedOS,
-} from "./PlatformIcons";
+import { WindowsIcon, MicrosoftStoreIcon, DOWNLOAD_URLS } from "./PlatformIcons";
 import { trackDownloadClicked, trackEvent, trackExternalLinkClicked } from "../lib/analytics";
 
 export default function Footer() {
-  const detectedOS = useDetectedOS();
-
   return (
     <footer className="bg-[#212121]">
-      {/* Pre-footer Call to Action Banner (Architectural Dark Graphite) */}
+      {/* Pre-footer Call to Action Banner */}
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-16 sm:py-24">
         <motion.div
           initial={{ opacity: 0, scale: 0.97 }}
@@ -35,7 +27,7 @@ export default function Footer() {
           <div className="relative z-10 max-w-2xl mx-auto space-y-4">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3.5 py-1 text-xs font-semibold text-slate-300">
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Verified Native Desktop Software (Windows &amp; macOS)</span>
+              <span>Verified Native Windows Software</span>
             </div>
 
             <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-white leading-[1.1]">
@@ -43,89 +35,52 @@ export default function Footer() {
             </h2>
 
             <p className="text-sm sm:text-base text-slate-300 max-w-lg mx-auto leading-relaxed">
-              Download VoiceFlow for Windows or macOS today. Instant on-device speech recognition with complete
+              Download VoiceFlow for Windows today. Instant on-device speech recognition with complete
               offline privacy.
             </p>
 
-            <div className="pt-4 flex flex-col items-center justify-center gap-3">
+            <div className="pt-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3.5">
               <motion.a
-                href={detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows}
+                href={DOWNLOAD_URLS.microsoftStore}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() =>
+                  trackExternalLinkClicked("Microsoft Store (Footer)", DOWNLOAD_URLS.microsoftStore)
+                }
+                whileHover={{ scale: 1.02 }}
+                whileTap={{ scale: 0.98 }}
+                className="flex items-center justify-center gap-2.5 rounded-2xl bg-white hover:bg-slate-100 h-13 px-7 text-sm sm:text-base font-bold text-[#111827] shadow-xl transition-all cursor-pointer ring-1 ring-white/20"
+              >
+                <MicrosoftStoreIcon className="h-4 w-4 shrink-0" />
+                <span>Microsoft Store</span>
+                <ArrowRight className="h-4 w-4 ml-0.5 opacity-70" />
+              </motion.a>
+
+              <motion.a
+                href={DOWNLOAD_URLS.windows}
                 download
                 onClick={() => {
-                  triggerDownloadToast(detectedOS);
+                  triggerDownloadToast("windows");
                   trackDownloadClicked({
-                    platform: detectedOS,
+                    platform: "windows",
                     location: "footer",
-                    url: detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
+                    url: DOWNLOAD_URLS.windows,
                   });
                 }}
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
-                className="flex items-center justify-center gap-2.5 rounded-2xl bg-white hover:bg-slate-100 px-8 py-4 text-sm sm:text-base font-bold text-[#111827] shadow-xl transition-all cursor-pointer ring-1 ring-white/20"
+                className="flex items-center justify-center gap-2.5 rounded-2xl border border-white/15 bg-[#1D1D20] hover:bg-[#26262B] hover:border-white/25 h-13 px-7 text-sm sm:text-base font-semibold text-white shadow-xl transition-all cursor-pointer"
               >
-                {detectedOS === "mac" ? (
-                  <AppleIcon className="h-4 w-4 shrink-0 text-[#111827]" />
-                ) : (
-                  <WindowsIcon className="h-4 w-4 shrink-0" />
-                )}
-                <span>
-                  {detectedOS === "mac"
-                    ? "Download VoiceFlow for macOS (.dmg)"
-                    : "Download VoiceFlow for Windows (.exe)"}
+                <WindowsIcon className="h-4 w-4 shrink-0" />
+                <span>Download for Windows</span>
+                <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-300">
+                  .exe
                 </span>
-                <ArrowRight className="h-4 w-4 ml-1 opacity-70" />
               </motion.a>
-
-              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-400">
-                <a
-                  href={DOWNLOAD_URLS.microsoftStore}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() =>
-                    trackExternalLinkClicked("Microsoft Store (Footer)", DOWNLOAD_URLS.microsoftStore)
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] px-3.5 py-1.5 text-slate-200 hover:text-white transition-colors font-medium"
-                >
-                  <MicrosoftStoreIcon className="h-3.5 w-3.5 shrink-0" />
-                  <span>Get it from Microsoft Store</span>
-                </a>
-
-                <span className="hidden sm:inline text-white/20">•</span>
-
-                <div className="flex items-center gap-1.5">
-                  <span>{detectedOS === "mac" ? "Looking for Windows?" : "Looking for macOS?"}</span>
-                  <a
-                    href={detectedOS === "mac" ? DOWNLOAD_URLS.windows : DOWNLOAD_URLS.mac}
-                    download
-                    onClick={() => {
-                      const altOS = detectedOS === "mac" ? "windows" : "mac";
-                      triggerDownloadToast(altOS);
-                      trackDownloadClicked({
-                        platform: altOS,
-                        location: "footer",
-                        url: altOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
-                      });
-                    }}
-                    className="inline-flex items-center gap-1 text-slate-300 hover:text-white underline underline-offset-4 decoration-white/30 hover:decoration-white transition-colors cursor-pointer font-medium"
-                  >
-                    {detectedOS === "mac" ? (
-                      <>
-                        <WindowsIcon className="h-3 w-3 inline" />
-                        <span>Download for Windows (.exe)</span>
-                      </>
-                    ) : (
-                      <>
-                        <AppleIcon className="h-3 w-3 inline" />
-                        <span>Download for macOS (.dmg)</span>
-                      </>
-                    )}
-                  </a>
-                </div>
-              </div>
             </div>
 
             <p className="text-[11px] text-slate-400 pt-2 font-mono">
-              Windows 11 &amp; 10 • macOS 12+ (Apple Silicon &amp; Intel) • Single installer (~25–35 MB) • No account required
+              Windows 10 &amp; 11 (64-bit) • Single installer (~25–35 MB) • No account required
             </p>
           </div>
         </motion.div>
@@ -138,7 +93,7 @@ export default function Footer() {
             <VoiceFlowLogo className="h-8 w-8 filter drop-shadow-sm" />
             <div>
               <span className="text-sm font-bold text-white">VoiceFlow</span>
-              <p className="text-[11px] text-slate-400">100% Offline AI Voice Typing for Windows &amp; Mac</p>
+              <p className="text-[11px] text-slate-400">100% Offline AI Voice Typing for Windows</p>
             </div>
           </div>
 
@@ -179,12 +134,10 @@ export default function Footer() {
               FAQ
             </a>
             <a
-              href="https://github.com/Utpal4505/voiceflow/releases"
+              href={DOWNLOAD_URLS.releases}
               target="_blank"
               rel="noopener noreferrer"
-              onClick={() =>
-                trackExternalLinkClicked("Releases", "https://github.com/Utpal4505/voiceflow/releases")
-              }
+              onClick={() => trackExternalLinkClicked("Releases", DOWNLOAD_URLS.releases)}
               className="hover:text-white transition-colors"
             >
               Releases
@@ -203,7 +156,7 @@ export default function Footer() {
           </div>
 
           <div className="text-[11px] text-slate-500 text-center sm:text-right font-mono">
-            Native Desktop Software • Built with Rust &amp; Whisper C++
+            Native Windows Software • Built with Rust &amp; Whisper C++
           </div>
         </div>
       </div>

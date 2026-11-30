@@ -3,18 +3,10 @@
 import React from "react";
 import { motion } from "framer-motion";
 import { triggerDownloadToast } from "./DownloadToast";
-import {
-  WindowsIcon,
-  AppleIcon,
-  MicrosoftStoreIcon,
-  DOWNLOAD_URLS,
-  useDetectedOS,
-} from "./PlatformIcons";
+import { WindowsIcon, MicrosoftStoreIcon, DOWNLOAD_URLS } from "./PlatformIcons";
 import { trackDownloadClicked, trackExternalLinkClicked } from "../lib/analytics";
 
 export default function Hero() {
-  const detectedOS = useDetectedOS();
-
   return (
     <section className="relative pt-16 pb-12 sm:pt-24 sm:pb-16 lg:pt-32 lg:pb-20 text-center text-white">
       <div className="relative mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
@@ -62,96 +54,61 @@ export default function Hero() {
           <kbd className="inline-flex items-center justify-center rounded-md border border-white/20 bg-white/10 px-2.5 py-0.5 font-mono text-xs sm:text-sm font-semibold text-white shadow-xs align-baseline">
             Space
           </kbd>{" "}
-          and talk. VoiceFlow instantly types right at your cursor in any Windows or Mac app —
+          and talk. VoiceFlow instantly types right at your cursor in any Windows app —
           100% offline, private, and lightning fast.
         </motion.p>
 
-        {/* Tactile Auto-Detecting Single Download CTA Button */}
+        {/* Inline Dual Windows Download CTAs (Microsoft Store + Direct GitHub Installer) */}
         <motion.div
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.25 }}
-          className="mt-8 sm:mt-10 flex flex-col items-center justify-center gap-3.5"
+          className="mt-8 sm:mt-10 flex flex-col items-center justify-center gap-4"
         >
-          {/* Main Primary Auto-Detected Download Button */}
-          <motion.a
-            href={detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows}
-            download
-            onClick={() => {
-              triggerDownloadToast(detectedOS);
-              trackDownloadClicked({
-                platform: detectedOS,
-                location: "hero",
-                url: detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
-              });
-            }}
-            whileHover={{ scale: 1.02, y: -1 }}
-            whileTap={{ scale: 0.98 }}
-            className="group flex items-center justify-center gap-3 rounded-2xl bg-white hover:bg-slate-100 px-8 sm:px-10 py-4 text-base sm:text-lg font-bold text-[#111827] shadow-[0_8px_30px_rgba(255,255,255,0.18)] transition-all cursor-pointer ring-1 ring-white/20"
-          >
-            {detectedOS === "mac" ? (
-              <AppleIcon className="h-5 w-5 shrink-0 text-[#111827]" />
-            ) : (
-              <WindowsIcon className="h-5 w-5 shrink-0" />
-            )}
-            <span>
-              {detectedOS === "mac" ? "Download for macOS" : "Download for Windows"}
-            </span>
-            <span className="rounded-md bg-slate-900/10 px-2 py-0.5 text-xs font-semibold text-slate-700">
-              {detectedOS === "mac" ? ".dmg" : ".exe"}
-            </span>
-          </motion.a>
-
-          {/* Alternate Platform & Microsoft Store Links */}
-          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs text-slate-400">
-            <a
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3.5 w-full sm:w-auto">
+            <motion.a
               href={DOWNLOAD_URLS.microsoftStore}
               target="_blank"
               rel="noopener noreferrer"
               onClick={() =>
                 trackExternalLinkClicked("Microsoft Store (Hero)", DOWNLOAD_URLS.microsoftStore)
               }
-              className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] px-3.5 py-1.5 text-slate-200 hover:text-white transition-colors font-medium"
+              whileHover={{ scale: 1.02, y: -1 }}
+              whileTap={{ scale: 0.98 }}
+              className="flex items-center justify-center gap-3 rounded-2xl bg-white hover:bg-slate-100 h-14 px-7 text-base font-bold text-[#111827] shadow-[0_8px_30px_rgba(255,255,255,0.16)] transition-all cursor-pointer ring-1 ring-white/20"
             >
-              <MicrosoftStoreIcon className="h-3.5 w-3.5 shrink-0" />
-              <span>Get it from Microsoft Store</span>
-            </a>
+              <MicrosoftStoreIcon className="h-5 w-5 shrink-0" />
+              <span>Microsoft Store</span>
+              <span className="rounded-md bg-emerald-600/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                Recommended
+              </span>
+            </motion.a>
 
-            <span className="hidden sm:inline text-white/20">•</span>
-
-            <div className="flex items-center gap-1.5">
-              <span>{detectedOS === "mac" ? "Looking for Windows?" : "Looking for macOS?"}</span>
-              <a
-                href={detectedOS === "mac" ? DOWNLOAD_URLS.windows : DOWNLOAD_URLS.mac}
-                download
-                onClick={() => {
-                  const altOS = detectedOS === "mac" ? "windows" : "mac";
-                  triggerDownloadToast(altOS);
-                  trackDownloadClicked({
-                    platform: altOS,
-                    location: "hero",
-                    url: altOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
-                  });
-                }}
-                className="inline-flex items-center gap-1 text-slate-300 hover:text-white underline underline-offset-4 decoration-white/30 hover:decoration-white transition-colors cursor-pointer font-medium"
-              >
-                {detectedOS === "mac" ? (
-                  <>
-                    <WindowsIcon className="h-3 w-3 inline" />
-                    <span>Download for Windows (.exe)</span>
-                  </>
-                ) : (
-                  <>
-                    <AppleIcon className="h-3 w-3 inline" />
-                    <span>Download for macOS (.dmg)</span>
-                  </>
-                )}
-              </a>
-            </div>
+            <motion.a
+              href={DOWNLOAD_URLS.windows}
+              download
+              onClick={() => {
+                triggerDownloadToast("windows");
+                trackDownloadClicked({
+                  platform: "windows",
+                  location: "hero",
+                  url: DOWNLOAD_URLS.windows,
+                });
+              }}
+              whileHover={{ scale: 1.02, y: -1 }}
+              whileTap={{ scale: 0.98 }}
+              className="flex items-center justify-center gap-3 rounded-2xl border border-white/15 bg-[#1D1D20] hover:bg-[#26262B] hover:border-white/25 h-14 px-7 text-base font-semibold text-white shadow-xl transition-all cursor-pointer"
+            >
+              <WindowsIcon className="h-5 w-5 shrink-0" />
+              <span>Download for Windows</span>
+              <span className="rounded-md bg-white/10 px-2 py-0.5 font-mono text-xs font-semibold text-slate-300">
+                .exe
+              </span>
+            </motion.a>
           </div>
 
           <p className="text-xs sm:text-sm text-slate-500 font-medium">
-            Windows 11 &amp; 10 • macOS 12+ (Apple Silicon &amp; Intel) • 100% Offline
+            Windows 10 &amp; 11 (64-bit) • Signed Microsoft Store &amp; Direct Installer • 100% Offline
           </p>
         </motion.div>
       </div>

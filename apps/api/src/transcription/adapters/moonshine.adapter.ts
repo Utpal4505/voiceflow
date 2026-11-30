@@ -66,7 +66,11 @@ export class MoonshineSidecarAdapter implements ITranscriptionAdapter {
     ];
 
     for (const p of candidatePaths) {
-      if (existsSync(path.join(p, 'encoder.ort'))) return p;
+      const hasEncoder = existsSync(path.join(p, 'encoder.ort'));
+      const hasDecoder = existsSync(path.join(p, 'decoder_kv.ort'));
+      const hasFrontend =
+        existsSync(path.join(p, 'frontend.ort')) || existsSync(path.join(p, 'frontend.model.ort'));
+      if (hasEncoder && hasDecoder && hasFrontend) return p;
     }
     return null;
   }

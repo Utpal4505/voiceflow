@@ -133,17 +133,15 @@ Engineered with Win32 `WS_EX_NOACTIVATE` and `SW_SHOWNOACTIVATE`. When the float
 
 Includes portable binaries for `whisper-cli.exe`, platform DLLs, and an embedded Node server runtime. **You do not need to install Node.js, Python, CUDA Toolkit, or Git** to use the application.
 
-### 📚 In-App Whisper Model Manager
+### ⚡ Two Focused Offline English Engines
 
-Download, switch, and delete quantized Whisper GGML models directly from the UI with real-time download progress meters. Start with the lightning-fast `base.en-q5_0` (~85 MB) or scale up to `small.en` and `medium.en` for high-precision technical vocabulary.
+Switch seamlessly between two curated local English engines inside **Settings → Speech & Engine**:
+- **Moonshine v2 (Default — Streaming)**: Ultra-fast word-by-word real-time dictation with minimal CPU load (~165 MB, downloaded automatically on first launch).
+- **Whisper Small English (High Accuracy)**: Quantized `small.en-q5_1` (~185 MB) option for challenging acoustics, technical jargon, or heavier accents.
 
-### 📖 Custom Technical Vocabulary
+### 📜 Searchable Local History & Export
 
-Inject custom technical acronyms, programming symbols, internal project codenames, or jargon into Whisper's initial prompt bias (e.g. `Kubernetes`, `GraphQL`, `OAuth2`, `Zod`, `Tauri`, `PostHog`).
-
-### 📜 Searchable Local History & Performance Metrics
-
-View your past dictations, search by keyword, copy text with one click, and inspect real-time metrics including word count, latency (ms), and **Real-Time Factor (RTF)** benchmarks.
+View past dictations grouped by day, search by keyword, copy any entry with one click, and export history as `.txt`.
 
 ### 🔄 System Tray & Windows Autostart
 
@@ -323,10 +321,10 @@ voiceflow/
 ├── apps/
 │   ├── desktop/                       # Native Tauri v2 Application
 │   │   ├── src/                       # React 19 Frontend
-│   │   │   ├── components/            # AudioStudio, ModelManager, HistoryView, Settings
+│   │   │   ├── components/            # AudioStudio, HistoryView, SettingsView, Overlay
 │   │   │   ├── hooks/                 # useAudio, useWebSocket (Socket.IO client)
 │   │   │   ├── windows/               # MainWindow.tsx, OverlayWindow.tsx
-│   │   │   └── stores/                # Zustand stores (history, settings, vocabulary)
+│   │   │   └── stores/                # Zustand stores (history, settings)
 │   │   └── src-tauri/                 # Rust Core
 │   │       └── src/
 │   │           ├── keyboard_hook.rs   # Low-level Windows hook (WH_KEYBOARD_LL)
@@ -377,17 +375,12 @@ VoiceFlow was created specifically to escape telemetry-heavy, privacy-invasive c
 
 ## 🗺️ Roadmap
 
-- [x] Global Windows hotkey (`Ctrl + Space`) with `WS_EX_NOACTIVATE` HUD overlay
+- [x] Customizable global Windows hotkey (`Ctrl + Space` default) with `WS_EX_NOACTIVATE` HUD overlay
 - [x] Instant simulated paste insertion via Win32 API
-- [x] Local Whisper.cpp inference with AVX2 & CUDA acceleration
-- [x] One-click in-app model downloader & manager
-- [x] Custom vocabulary injection & technical prompt biasing
+- [x] Dual English offline engines: Moonshine v2 Streaming + Whisper Small English (`small.en-q5_1`)
+- [x] Push-to-Talk (hold hotkey to talk, release to insert) + tap-to-toggle hands-free mode
 - [x] Windows Registry autostart & System Tray minimization
-- [x] Cryptographic Minisign auto-updater
-- [ ] Multi-language transcription & auto-translation
-- [ ] Push-to-Talk (hold hotkey to talk, release to insert) mode
-- [ ] Custom punctuation replacement rules & snippet expansion
-- [ ] macOS (Metal) & Linux (ALSA/PulseAudio) cross-platform ports
+- [x] Cryptographic Minisign auto-updater & Microsoft Store MSIX packaging
 
 ---
 

@@ -31,8 +31,7 @@ export default function OverlayWindow() {
   } | null>(null);
 
   const { addHistoryItem } = useHistoryStore();
-  const { initDeviceListener, translateToEnglish, setTranslateToEnglish, autoPasteEnabled } =
-    useSettingsStore();
+  const { initDeviceListener, autoPasteEnabled } = useSettingsStore();
 
   useEffect(() => {
     const unlisten = initDeviceListener();
@@ -267,14 +266,14 @@ export default function OverlayWindow() {
       }
 
       hasInsertedRef.current = true;
-      const { translateToEnglish: isTranslateMode, autoPasteEnabled } = useSettingsStore.getState();
+      const { autoPasteEnabled } = useSettingsStore.getState();
 
       // Add to local history log
       addHistoryItem({
         text: processedText,
         timestamp: Date.now(),
         durationMs: Date.now() - (startTimeRef.current || Date.now()),
-        mode: isTranslateMode ? "translate" : "en",
+        mode: "en",
         modelId: transcript?.metrics?.modelId,
       });
 
@@ -363,7 +362,7 @@ export default function OverlayWindow() {
     lastTranscriptLenRef.current = 0;
     setCountdownSeconds(null);
 
-    const { translateToEnglish, englishEnginePreference } = useSettingsStore.getState();
+    const { englishEnginePreference } = useSettingsStore.getState();
 
     const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
     trackSpeechStarted({
@@ -387,7 +386,6 @@ export default function OverlayWindow() {
     }
 
     startSession(sessionId, {
-      translate: translateToEnglish,
       enginePreference: englishEnginePreference,
     });
 
@@ -595,9 +593,7 @@ export default function OverlayWindow() {
                   {executingAction.label}
                 </span>
               ) : sessionState === "processing" ? (
-                <span className="text-[#FF8A65] font-semibold">
-                  {translateToEnglish ? "Translating to English…" : "Transcribing…"}
-                </span>
+                <span className="text-[#FF8A65] font-semibold">Transcribing…</span>
               ) : sessionState === "done" ? (
                 <span className="text-[#10B981] font-semibold">
                   {transcript?.text
@@ -631,31 +627,8 @@ export default function OverlayWindow() {
           </div>
         </div>
 
-        {/* Tactile Keycap Actions & Language Mode */}
+        {/* Tactile Keycap Actions */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            onClick={() => setTranslateToEnglish(!translateToEnglish)}
-            className={`rounded px-2 py-0.5 text-[10px] font-mono font-semibold transition cursor-pointer flex items-center gap-1 ${
-              translateToEnglish
-                ? "bg-purple-500/25 border border-purple-500/40 text-purple-200 hover:bg-purple-500/35 shadow-sm"
-                : "bg-white/[0.06] border border-white/[0.1] text-slate-300 hover:bg-white/[0.1]"
-            }`}
-            title={
-              translateToEnglish
-                ? "Universal Translation Mode Active: Speak in Hindi, Telugu, Tamil, etc. -> Types clean English (Whisper Multilingual). Click to switch to Direct English Dictation."
-                : "English Dictation Active (Moonshine Streaming). Click to switch to Universal Translation (Any Language -> English via Whisper)."
-            }
-          >
-            {translateToEnglish ? (
-              <>
-                <Globe className="h-2.5 w-2.5 text-purple-300" />
-                <span>TR→EN</span>
-              </>
-            ) : (
-              <span>EN</span>
-            )}
-          </button>
-
           {sessionState === "recording" && (
             <>
               <button

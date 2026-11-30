@@ -8,7 +8,6 @@ export interface RecordingSession {
   chunks: Buffer[];
   totalBytes: number;
   language?: string;
-  translate?: boolean;
   prompt?: string;
 }
 
@@ -19,9 +18,9 @@ export class SessionService {
 
   startSession(
     id: string,
-    modelId = 'base.en',
+    modelId = 'moonshine-small-streaming',
     sampleRate = 16000,
-    options?: { language?: string; translate?: boolean; prompt?: string },
+    options?: { language?: string; prompt?: string },
   ): RecordingSession {
     const session: RecordingSession = {
       id,
@@ -31,13 +30,12 @@ export class SessionService {
       chunks: [],
       totalBytes: 0,
       language: options?.language,
-      translate: options?.translate,
       prompt: options?.prompt,
     };
 
     this.sessions.set(id, session);
     this.logger.log(
-      `Session started: ${id} (sampleRate: ${sampleRate}Hz, model: ${modelId}, lang: ${options?.language || 'auto'}, translate: ${options?.translate || false})`,
+      `Session started: ${id} (sampleRate: ${sampleRate}Hz, model: ${modelId})`,
     );
     return session;
   }

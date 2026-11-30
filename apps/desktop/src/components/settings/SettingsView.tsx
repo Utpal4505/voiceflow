@@ -6,14 +6,11 @@ import {
   Activity,
   AlertCircle,
   CheckCircle2,
-  ChevronDown,
   ClipboardCopy,
   Compass,
   Cpu,
   Download,
   ExternalLink,
-  Globe,
-  HardDrive,
   Keyboard,
   Languages,
   Mic,
@@ -43,7 +40,6 @@ export type SettingsSection =
   | "speech"
   | "audio"
   | "wake-word"
-  | "engines"
   | "system"
   | "hardware";
 
@@ -186,16 +182,6 @@ function ActiveMicTester({ onStop }: { onStop: () => void }) {
   );
 }
 
-const TRANSLATION_TIERS: Array<{
-  id: WhisperModelId;
-  tierLabel: string;
-  summary: string;
-}> = [
-  { id: "base", tierLabel: "Fast", summary: "Quick everyday translation (~140 MB)" },
-  { id: "small", tierLabel: "Balanced", summary: "Better phrasing in noisy rooms (~460 MB)" },
-  { id: "medium", tierLabel: "Accurate", summary: "Highest clarity for complex speech (~1.5 GB)" },
-];
-
 export default function SettingsView({
   initialSection = "speech",
   onSectionChange,
@@ -221,13 +207,11 @@ export default function SettingsView({
     wakeWordSensitivity,
     enrollmentInfo,
     voiceActionsEnabled,
-    translateToEnglish,
     englishEnginePreference,
     globalShortcut,
     autoSubmitDelayMs,
     autoPasteEnabled,
     setVoiceActionsEnabled,
-    setTranslateToEnglish,
     setEnglishEnginePreference,
     setGlobalShortcut,
     setAutoSubmitDelayMs,
@@ -242,7 +226,6 @@ export default function SettingsView({
   const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
   const [isTestingMic, setIsTestingMic] = useState(false);
   const [isCalibrateOpen, setIsCalibrateOpen] = useState(false);
-  const [showAdvancedModels, setShowAdvancedModels] = useState(false);
   const [isRecordingShortcut, setIsRecordingShortcut] = useState(false);
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [shortcutSavedFeedback, setShortcutSavedFeedback] = useState(false);
@@ -361,12 +344,9 @@ export default function SettingsView({
     .reduce((sum, m) => sum + m.sizeMb, 0);
 
   const moonshineModel = models.find((m) => m.id === "moonshine-small-streaming");
-  const activeWhisperModel =
-    models.find((m) => m.active && m.id !== "moonshine-small-streaming" && m.installed) ||
-    models.find((m) => m.id !== "moonshine-small-streaming" && m.installed);
-  const activeMultilingualModel =
-    models.find((m) => m.active && m.languages === "multilingual" && m.installed) ||
-    models.find((m) => m.languages === "multilingual" && m.installed);
+  const whisperEnglishModel = models.find((m) => m.id === "small.en-q5_1");
+  const moonshineProgress = downloadProgressMap["moonshine-small-streaming"];
+  const whisperProgress = downloadProgressMap["small.en-q5_1"];
 
   const sections: Array<{
     id: SettingsSection;
@@ -382,7 +362,6 @@ export default function SettingsView({
       icon: Radio,
       badge: wakeWordEnabled ? "listening" : undefined,
     },
-    { id: "engines", label: "Engines & Storage", icon: HardDrive },
     { id: "system", label: "System & Shortcut", icon: Sliders },
     {
       id: "hardware",
@@ -468,81 +447,177 @@ export default function SettingsView({
             <div className="border-b border-white/[0.08] pb-4">
               <h2 className="text-lg font-semibold tracking-tight text-white">Speech & Engine</h2>
               <p className="mt-1 text-xs text-slate-400">
-                Choose how VoiceFlow transcribes English, translates regional speech, and pastes output.
+                Choose your local English speech engine and dictation behavior.
               </p>
             </div>
 
-            {/* Dual-Engine Selector */}
+            {/* Focused Two-Engine English Selector */}
             <div className="flex flex-col gap-3">
               <div className="flex items-baseline justify-between">
-                <span className="text-sm font-medium text-white">Dictation mode</span>
-                <span className="text-[11px] text-slate-400">Syncs instantly with overlay</span>
+                <span className="text-sm font-medium text-white">English Speech Engine</span>
+                <span className="text-[11px] text-slate-400">
+                  100% offline • No account required
+                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setTranslateToEnglish(false)}
-                  className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
-                    !translateToEnglish
+                {/* Engine 1: Moonshine v2 Streaming */}
+                <div
+                  className={`flex flex-col justify-between gap-4 rounded-xl border p-4 transition ${
+                    englishEnginePreference === "auto"
                       ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
                       : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
                   }`}
                 >
-                  <div className="flex items-center justify-between w-full">
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
-                      <Zap className="h-3 w-3 text-[#FF5722]" />
-                      EN
-                    </span>
-                    <span
-                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
-                        !translateToEnglish ? "border-[#FF5722]" : "border-white/25"
-                      }`}
-                    >
-                      {!translateToEnglish && <span className="h-2 w-2 rounded-full bg-[#FF5722]" />}
-                    </span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEnglishEnginePreference("auto");
+                      onSetActiveModel("moonshine-small-streaming");
+                      trackSettingsChanged("english_engine_preference", "auto");
+                    }}
+                    className="flex flex-col gap-3 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722]"
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                        <Zap className="h-3 w-3 text-[#FF5722]" />
+                        Streaming
+                      </span>
+                      <span
+                        className={`h-4 w-4 rounded-full border flex items-center justify-center ${
+                          englishEnginePreference === "auto" ? "border-[#FF5722]" : "border-white/25"
+                        }`}
+                      >
+                        {englishEnginePreference === "auto" && (
+                          <span className="h-2 w-2 rounded-full bg-[#FF5722]" />
+                        )}
+                      </span>
+                    </div>
 
-                  <div>
-                    <div className="text-sm font-semibold text-white">Direct English</div>
-                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                      {englishEnginePreference === "whisper"
-                        ? `Uses your selected Whisper model (${activeWhisperModel?.name || "Base"}) for English dictation.`
-                        : "Streams words in real time with Moonshine v2 for instant English typing."}
-                    </p>
-                  </div>
-                </button>
+                    <div>
+                      <div className="text-sm font-semibold text-white">Moonshine v2 (Default)</div>
+                      <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                        Instant word-by-word streaming with minimal CPU usage (~165 MB).
+                      </p>
+                    </div>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setTranslateToEnglish(true)}
-                  className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
-                    translateToEnglish
+                  <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+                    {typeof moonshineProgress === "number" ? (
+                      <div className="flex items-center gap-2 w-full">
+                        <div className="h-1.5 flex-1 rounded-full bg-white/[0.08] overflow-hidden">
+                          <div
+                            className="h-full bg-[#FF5722] transition-all duration-150"
+                            style={{ width: `${moonshineProgress}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-[11px] text-[#FF7A50] tabular-nums">
+                          {moonshineProgress}%
+                        </span>
+                      </div>
+                    ) : moonshineModel?.installed ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                        Ready
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onDownloadModel("moonshine-small-streaming")}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF5722]/35 bg-[#FF5722]/15 hover:bg-[#FF5722] px-3 py-1 text-xs font-medium text-[#FF7A50] hover:text-white transition cursor-pointer"
+                      >
+                        <Download className="h-3 w-3" />
+                        <span>Download (165 MB)</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Engine 2: Whisper Small English */}
+                <div
+                  className={`flex flex-col justify-between gap-4 rounded-xl border p-4 transition ${
+                    englishEnginePreference === "whisper"
                       ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
                       : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
                   }`}
                 >
-                  <div className="flex items-center justify-between w-full">
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
-                      <Globe className="h-3 w-3 text-[#FF5722]" />
-                      TR→EN
-                    </span>
-                    <span
-                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
-                        translateToEnglish ? "border-[#FF5722]" : "border-white/25"
-                      }`}
-                    >
-                      {translateToEnglish && <span className="h-2 w-2 rounded-full bg-[#FF5722]" />}
-                    </span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEnglishEnginePreference("whisper");
+                      if (whisperEnglishModel?.installed) {
+                        onSetActiveModel("small.en-q5_1");
+                      }
+                      trackSettingsChanged("english_engine_preference", "whisper");
+                    }}
+                    className="flex flex-col gap-3 text-left cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722]"
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                        <Sparkles className="h-3 w-3 text-[#FF5722]" />
+                        High Accuracy
+                      </span>
+                      <span
+                        className={`h-4 w-4 rounded-full border flex items-center justify-center ${
+                          englishEnginePreference === "whisper"
+                            ? "border-[#FF5722]"
+                            : "border-white/25"
+                        }`}
+                      >
+                        {englishEnginePreference === "whisper" && (
+                          <span className="h-2 w-2 rounded-full bg-[#FF5722]" />
+                        )}
+                      </span>
+                    </div>
 
-                  <div>
-                    <div className="text-sm font-semibold text-white">Translate to English</div>
-                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                      Speak Hindi, Telugu, Tamil, Marathi, or Spanish — automatically outputs fluent English.
-                    </p>
+                    <div>
+                      <div className="text-sm font-semibold text-white">Whisper Small (English)</div>
+                      <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                        Higher neural accuracy for heavy accents and technical terms (~185 MB).
+                      </p>
+                    </div>
+                  </button>
+
+                  <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+                    {typeof whisperProgress === "number" ? (
+                      <div className="flex items-center gap-2 w-full">
+                        <div className="h-1.5 flex-1 rounded-full bg-white/[0.08] overflow-hidden">
+                          <div
+                            className="h-full bg-[#FF5722] transition-all duration-150"
+                            style={{ width: `${whisperProgress}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-[11px] text-[#FF7A50] tabular-nums">
+                          {whisperProgress}%
+                        </span>
+                      </div>
+                    ) : whisperEnglishModel?.installed ? (
+                      <>
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          Ready
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteModel("small.en-q5_1")}
+                          className="rounded-lg p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-400 transition cursor-pointer"
+                          title="Remove Whisper Small weights (185 MB)"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onDownloadModel("small.en-q5_1")}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF5722]/35 bg-[#FF5722]/15 hover:bg-[#FF5722] px-3 py-1 text-xs font-medium text-[#FF7A50] hover:text-white transition cursor-pointer"
+                      >
+                        <Download className="h-3 w-3" />
+                        <span>Download (185 MB)</span>
+                      </button>
+                    )}
                   </div>
-                </button>
+                </div>
               </div>
             </div>
 
@@ -896,328 +971,6 @@ export default function SettingsView({
           </div>
         )}
 
-        {activeSection === "engines" && (
-          <div className="flex flex-col gap-6">
-            <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
-              <div>
-                <h2 className="text-lg font-semibold tracking-tight text-white">Engines & Storage</h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  VoiceFlow automatically picks the right engine per mode. Manage downloaded weights here.
-                </p>
-              </div>
-              <span className="rounded-lg border border-white/[0.08] bg-[#141414] px-3 py-1.5 font-mono text-xs text-slate-300 shrink-0">
-                {installedStorageMb >= 1000
-                  ? `${(installedStorageMb / 1000).toFixed(1)} GB used`
-                  : `${installedStorageMb} MB used`}
-              </span>
-            </div>
-
-            {/* English Dictation Engine Mode */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-baseline justify-between gap-4">
-                <span className="text-sm font-medium text-white">English dictation engine (EN mode)</span>
-                <span className="text-[11px] text-slate-400">
-                  Active:{" "}
-                  <span className="text-slate-200 font-medium">
-                    {englishEnginePreference === "whisper"
-                      ? `Whisper (${activeWhisperModel?.name || "Base"})`
-                      : moonshineModel?.installed
-                      ? "Moonshine v2 Streaming"
-                      : `Whisper fallback (${activeWhisperModel?.name || "Base"})`}
-                  </span>
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEnglishEnginePreference("auto");
-                    trackSettingsChanged("english_engine_preference", "auto");
-                  }}
-                  className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
-                    englishEnginePreference === "auto"
-                      ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
-                      : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between w-full">
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
-                      <Zap className="h-3 w-3 text-[#FF5722]" />
-                      Auto (Default)
-                    </span>
-                    <span
-                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
-                        englishEnginePreference === "auto" ? "border-[#FF5722]" : "border-white/25"
-                      }`}
-                    >
-                      {englishEnginePreference === "auto" && (
-                        <span className="h-2 w-2 rounded-full bg-[#FF5722]" />
-                      )}
-                    </span>
-                  </div>
-
-                  <div>
-                    <div className="text-sm font-semibold text-white">Moonshine v2 Streaming</div>
-                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                      Streams live words in English mode (135 MB) and switches to Whisper automatically for translation.
-                    </p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEnglishEnginePreference("whisper");
-                    trackSettingsChanged("english_engine_preference", "whisper");
-                  }}
-                  className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
-                    englishEnginePreference === "whisper"
-                      ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
-                      : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between w-full">
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
-                      <Globe className="h-3 w-3 text-slate-300" />
-                      Whisper Only
-                    </span>
-                    <span
-                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
-                        englishEnginePreference === "whisper" ? "border-[#FF5722]" : "border-white/25"
-                      }`}
-                    >
-                      {englishEnginePreference === "whisper" && (
-                        <span className="h-2 w-2 rounded-full bg-[#FF5722]" />
-                      )}
-                    </span>
-                  </div>
-
-                  <div>
-                    <div className="text-sm font-semibold text-white">Force Whisper for English</div>
-                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                      Always transcribe with your active Whisper model ({activeWhisperModel?.name || "Base"}) even in EN mode.
-                    </p>
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {/* Primary English Streaming Engine */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#181818] p-4 flex items-center justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FF5722]/15 text-[#FF5722] border border-[#FF5722]/25">
-                  <Zap className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-white">English Engine — Moonshine v2</span>
-                    <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                      EN Mode
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    Real-time streaming model for English dictation (135 MB).
-                  </p>
-                </div>
-              </div>
-
-              {englishEnginePreference === "whisper" ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.04] px-3 py-1 text-xs font-medium text-slate-300 shrink-0">
-                  Bypassed (Whisper active)
-                </span>
-              ) : moonshineModel?.installed ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400 shrink-0">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  Ready
-                </span>
-              ) : (
-                <span className="text-xs text-slate-400 shrink-0">Falls back to Whisper</span>
-              )}
-            </div>
-
-            {/* Translation Quality Tiers (Whisper Multilingual) */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-baseline justify-between">
-                <span className="text-sm font-medium text-white">
-                  {englishEnginePreference === "whisper"
-                    ? "Whisper model tiers (EN & TR→EN)"
-                    : "Translation engine quality (TR→EN)"}
-                </span>
-                <span className="text-[11px] text-slate-400">
-                  Active:{" "}
-                  <span className="text-slate-200 font-medium">
-                    {(englishEnginePreference === "whisper"
-                      ? activeWhisperModel?.name
-                      : activeMultilingualModel?.name) || "Base"}
-                  </span>
-                </span>
-              </div>
-
-              <div className="rounded-xl border border-white/[0.08] bg-[#181818] divide-y divide-white/[0.06]">
-                {TRANSLATION_TIERS.map((tier) => {
-                  const model = models.find((m) => m.id === tier.id);
-                  const progress = downloadProgressMap[tier.id];
-                  const isDownloading = typeof progress === "number";
-                  const isSelected = activeMultilingualModel?.id === tier.id;
-
-                  return (
-                    <div
-                      key={tier.id}
-                      className="flex items-center justify-between gap-4 px-4 py-3.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-white">
-                            {tier.tierLabel} ({model?.name || tier.id})
-                          </span>
-                          {isSelected && (
-                            <span className="rounded bg-[#FF5722]/15 border border-[#FF5722]/30 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FF7A50]">
-                              Selected
-                            </span>
-                          )}
-                        </div>
-                        <p className="mt-0.5 text-xs text-slate-400">{tier.summary}</p>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {isDownloading ? (
-                          <div className="flex items-center gap-2 w-28">
-                            <div className="h-1.5 flex-1 rounded-full bg-white/[0.08] overflow-hidden">
-                              <div
-                                className="h-full bg-[#FF5722] transition-all duration-150"
-                                style={{ width: `${progress}%` }}
-                              />
-                            </div>
-                            <span className="font-mono text-[11px] text-[#FF7A50] tabular-nums">
-                              {progress}%
-                            </span>
-                          </div>
-                        ) : model?.installed ? (
-                          <>
-                            {!isSelected && (
-                              <button
-                                type="button"
-                                onClick={() => onSetActiveModel(tier.id)}
-                                className="rounded-lg border border-white/[0.1] bg-[#141414] hover:bg-white/[0.08] px-3 py-1 text-xs font-medium text-slate-200 transition cursor-pointer"
-                              >
-                                Use
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => onDeleteModel(tier.id)}
-                              className="rounded-lg p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-400 transition cursor-pointer"
-                              title={`Remove ${model.name} weights`}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onDownloadModel(tier.id)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF5722]/35 bg-[#FF5722]/15 hover:bg-[#FF5722] px-3 py-1 text-xs font-medium text-[#FF7A50] hover:text-white transition cursor-pointer"
-                          >
-                            <Download className="h-3 w-3" />
-                            <span>Install</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Collapsible Power-User Catalog */}
-            <div className="flex flex-col gap-3">
-              <button
-                type="button"
-                onClick={() => setShowAdvancedModels(!showAdvancedModels)}
-                className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-[#141414] px-4 py-2.5 text-xs font-medium text-slate-300 hover:text-white transition cursor-pointer"
-              >
-                <span>Advanced: manage all Whisper weights ({models.length} total)</span>
-                <ChevronDown
-                  className={`h-4 w-4 text-slate-400 transition-transform ${
-                    showAdvancedModels ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              {showAdvancedModels && (
-                <div className="rounded-xl border border-white/[0.08] bg-[#181818] divide-y divide-white/[0.05] overflow-hidden">
-                  {models
-                    .filter((m) => m.id !== "moonshine-small-streaming")
-                    .map((model) => {
-                      const progress = downloadProgressMap[model.id];
-                      const isDownloading = typeof progress === "number";
-
-                      return (
-                        <div
-                          key={model.id}
-                          className="flex items-center justify-between gap-4 px-4 py-2.5 text-xs"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="font-medium text-slate-200 truncate">{model.name}</span>
-                            <span className="font-mono text-[11px] text-slate-500">
-                              {model.sizeMb >= 1000
-                                ? `${(model.sizeMb / 1000).toFixed(1)} GB`
-                                : `${model.sizeMb} MB`}
-                            </span>
-                            <span className="text-[11px] text-slate-500">
-                              {model.languages === "english-only" ? "English" : "Multilingual"}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            {isDownloading ? (
-                              <span className="font-mono text-[11px] text-[#FF7A50] tabular-nums">
-                                {progress}%
-                              </span>
-                            ) : model.installed ? (
-                              <>
-                                {model.active ? (
-                                  <span className="text-[11px] font-medium text-emerald-400">
-                                    Active
-                                  </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => onSetActiveModel(model.id)}
-                                    className="rounded border border-white/[0.1] bg-[#141414] px-2.5 py-0.5 text-[11px] text-slate-300 hover:text-white cursor-pointer"
-                                  >
-                                    Use
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => onDeleteModel(model.id)}
-                                  className="rounded p-1 text-slate-500 hover:bg-red-500/10 hover:text-red-400 cursor-pointer"
-                                  title="Delete weights"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => onDownloadModel(model.id)}
-                                className="rounded border border-white/[0.1] bg-[#141414] px-2.5 py-0.5 text-[11px] text-slate-300 hover:text-white cursor-pointer"
-                              >
-                                Install
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
         {activeSection === "system" && (
           <div className="flex flex-col gap-6">
             <div className="border-b border-white/[0.08] pb-4">
@@ -1416,12 +1169,12 @@ export default function SettingsView({
               <div className="flex items-center justify-between px-4 py-3 text-xs">
                 <span className="flex items-center gap-2 text-slate-400">
                   <Languages className="h-3.5 w-3.5 text-slate-500" />
-                  Routing engines
+                  Speech engine
                 </span>
                 <span className="font-mono text-slate-200">
                   {englishEnginePreference === "whisper"
-                    ? `Whisper only (${activeWhisperModel?.name || "Base"})`
-                    : "Moonshine v2 (EN) / Whisper (TR→EN)"}
+                    ? "Whisper Small (English)"
+                    : "Moonshine v2 (Streaming)"}
                 </span>
               </div>
             </div>

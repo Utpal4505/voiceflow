@@ -69,8 +69,6 @@ export default function MainWindow() {
     selectedDeviceId,
     availableDevices,
     setSelectedDeviceId,
-    translateToEnglish,
-    setTranslateToEnglish,
     englishEnginePreference,
     globalShortcut,
     initDeviceListener,
@@ -146,14 +144,13 @@ export default function MainWindow() {
       hasInsertedRef.current = true;
 
       const durationMs = Date.now() - (startTimeRef.current || Date.now());
-      const isTranslate = useSettingsStore.getState().translateToEnglish;
 
       // Add to persistent history
       addHistoryItem({
         text: cleanText,
         timestamp: Date.now(),
         durationMs,
-        mode: isTranslate ? "translate" : "en",
+        mode: "en",
         modelId: transcript?.metrics?.modelId,
       });
 
@@ -188,7 +185,7 @@ export default function MainWindow() {
     startTimeRef.current = Date.now();
     hasInsertedRef.current = false;
 
-    const { translateToEnglish, englishEnginePreference } = useSettingsStore.getState();
+    const { englishEnginePreference } = useSettingsStore.getState();
 
     const activeM = models.find((m) => m.active);
     trackSpeechStarted({
@@ -214,7 +211,6 @@ export default function MainWindow() {
     }
 
     startSession(sessionId, {
-      translate: translateToEnglish,
       enginePreference: englishEnginePreference,
     });
   }, [startSession, resetSession, models, error]);
@@ -317,10 +313,10 @@ export default function MainWindow() {
     ) {
       hasTriggeredInitialDownloadRef.current = true;
       const anyInstalled = models.some((m) => m.installed);
-      const isBaseDownloading = typeof downloadProgressMap["base.en"] === "number";
+      const isMoonshineDownloading = typeof downloadProgressMap["moonshine-small-streaming"] === "number";
 
-      if (!anyInstalled && !isBaseDownloading) {
-        downloadModel("base.en");
+      if (!anyInstalled && !isMoonshineDownloading) {
+        downloadModel("moonshine-small-streaming");
       }
     }
   }, [isConnected, models, downloadProgressMap, downloadModel]);
@@ -416,9 +412,7 @@ export default function MainWindow() {
           ) : sessionState === "processing" ? (
             <div className="flex items-center gap-2 rounded-full border border-[#FF5722]/40 bg-[#FF5722]/15 px-3 py-1 text-xs text-[#FFA07A]">
               <Loader2 className="h-3 w-3 animate-spin text-[#FF5722]" />
-              <span className="text-[11px] font-semibold">
-                {translateToEnglish ? "Translating..." : "Transcribing..."}
-              </span>
+              <span className="text-[11px] font-semibold">Transcribing...</span>
             </div>
           ) : (
             <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111114] px-3 py-1.5 text-xs text-slate-300 shadow-inner">
@@ -454,13 +448,11 @@ export default function MainWindow() {
             onToggleDictation={handleToggleDictation}
             hardwareProfile={hardwareProfile}
             activeModel={activeModel}
-            translateToEnglish={translateToEnglish}
             englishEnginePreference={englishEnginePreference}
             globalShortcut={globalShortcut}
-            onToggleTranslate={setTranslateToEnglish}
             onNavigateHistory={() => setActiveTab("history")}
             onNavigateEngines={() => {
-              setSettingsSection("engines");
+              setSettingsSection("speech");
               setActiveTab("settings");
             }}
             onNavigateShortcut={() => {

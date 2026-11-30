@@ -362,14 +362,11 @@ export default function MainWindow() {
   ];
 
   return (
-    <div className="flex h-screen flex-col bg-[#212121] vf-dot-grid text-slate-100 select-none overflow-hidden font-sans relative">
-      {/* Subtle Atmospheric Warm Glow Mesh matching landing page (Pure Coral) */}
-      <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 h-96 w-[700px] rounded-full bg-[#FF5722]/[0.08] blur-3xl z-0" />
-
-      {/* Top Integrated Desktop Header Navigation */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#181818]/90 backdrop-blur-md px-6 z-20">
+    <div className="flex h-screen flex-col bg-[#171719] vf-studio-bg text-slate-100 select-none overflow-hidden font-sans relative">
+      {/* Top Integrated Desktop Header Navigation (3-col grid locks center rail against status text width changes) */}
+      <header className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-white/[0.07] bg-[#131315]/95 backdrop-blur-md px-6 z-20">
         {/* Left: Brand Mark */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 justify-self-start">
           <VoiceFlowLogo className="h-7 w-7 rounded-lg shadow-sm shadow-[#FF5722]/30" />
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold tracking-tight text-white">VoiceFlow</span>
@@ -377,7 +374,7 @@ export default function MainWindow() {
         </div>
 
         {/* Center: Clean Segmented Navigation Rail */}
-        <nav className="flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#141414] p-1 shadow-inner">
+        <nav className="flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#111114] p-1 shadow-inner justify-self-center">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -386,9 +383,9 @@ export default function MainWindow() {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   isActive
-                    ? "bg-[#282828] text-white shadow-xs border border-white/[0.14] font-semibold"
+                    ? "bg-[#242428] text-white shadow-xs border border-white/[0.14] font-semibold"
                     : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
                 }`}
               >
@@ -407,7 +404,7 @@ export default function MainWindow() {
         </nav>
 
         {/* Right: Engine Connection Status */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 justify-self-end">
           {isRecording ? (
             <div className="flex items-center gap-2 rounded-full border border-[#FF5722]/40 bg-[#FF5722]/15 px-3 py-1 text-xs text-[#FFA07A] animate-pulse">
               <span className="h-2 w-2 rounded-full bg-[#FF5722] shadow-[0_0_8px_rgba(255,87,34,0.8)]" />
@@ -421,7 +418,7 @@ export default function MainWindow() {
               </span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#141414] px-3 py-1.5 text-xs text-slate-300 shadow-inner">
+            <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111114] px-3 py-1.5 text-xs text-slate-300 shadow-inner">
               <span
                 className={`h-2 w-2 rounded-full ${
                   isConnected
@@ -440,8 +437,8 @@ export default function MainWindow() {
       {/* Auto-Updater Modal (Only shows when an actual update is available) */}
       <UpdateModal currentVersion="v0.3.1" triggerCheckRef={triggerUpdateCheckRef} />
 
-      {/* Main Full-Bleed Content Workspace */}
-      <main className="flex-1 overflow-y-auto px-8 py-6 relative z-10">
+      {/* Main Content Workspace: stable scrollbar gutter + overflow-x-hidden stops horizontal jump when scrolling/switching tabs */}
+      <main className="flex-1 overflow-y-scroll overflow-x-hidden [scrollbar-gutter:stable] px-8 py-6 relative z-10">
         {activeTab === "studio" && (
           <AudioStudio
             selectedDeviceId={selectedDeviceId}

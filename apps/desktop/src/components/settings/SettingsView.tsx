@@ -336,9 +336,9 @@ export default function SettingsView({
       : "Balanced";
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 md:flex-row md:gap-10 select-none pb-8">
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 md:flex-row md:gap-8 select-none pb-8">
       {/* Left Navigation Rail */}
-      <aside className="flex w-full shrink-0 flex-col justify-between md:w-56">
+      <aside className="flex w-full shrink-0 flex-col justify-between md:w-56 md:border-r md:border-white/[0.06] md:pr-6">
         <div className="flex flex-col gap-1">
           <div className="px-3 pb-2">
             <h1 className="text-base font-semibold tracking-tight text-white">Settings</h1>
@@ -580,74 +580,71 @@ export default function SettingsView({
               </p>
             </div>
 
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="settings-mic-select" className="text-sm font-medium text-white">
-                  Active microphone
-                </label>
-                <button
-                  type="button"
-                  onClick={() => refreshDevices()}
-                  className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition cursor-pointer"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                  <span>Refresh devices</span>
-                </button>
-              </div>
-
-              <div className="relative">
-                <select
-                  id="settings-mic-select"
-                  value={selectedDeviceId}
-                  onChange={(e) => {
-                    setSelectedDeviceId(e.target.value);
-                    trackSettingsChanged("microphone_device", e.target.value);
-                  }}
-                  className="w-full appearance-none rounded-xl border border-white/[0.1] bg-[#141414] px-3.5 py-2.5 pr-9 text-xs text-slate-100 outline-none transition focus:border-[#FF5722] cursor-pointer"
-                >
-                  <option value="default">Default System Microphone</option>
-                  {availableDevices
-                    .filter((device) => device.deviceId !== "default")
-                    .map((device) => (
-                      <option key={device.deviceId} value={device.deviceId}>
-                        {device.label || `Microphone (${device.deviceId.slice(0, 8)})`}
-                      </option>
-                    ))}
-                </select>
-                <Sliders className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-              </div>
-            </div>
-
-            <div className="h-px bg-white/[0.06]" />
-
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-4">
-                <div>
-                  <div className="text-sm font-medium text-white">Microphone check</div>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    Run a quick live level check to make sure your selected mic is unmuted.
-                  </p>
-                </div>
-
-                {!isTestingMic && (
+            <div className="rounded-xl border border-white/[0.08] bg-[#1D1D20] divide-y divide-white/[0.06]">
+              <div className="flex flex-col gap-2.5 p-4">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="settings-mic-select" className="text-sm font-medium text-white">
+                    Active microphone
+                  </label>
                   <button
                     type="button"
-                    onClick={() => setIsTestingMic(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer active:scale-95 shrink-0"
+                    onClick={() => refreshDevices()}
+                    className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition cursor-pointer"
                   >
-                    <Mic className="h-3.5 w-3.5" />
-                    <span>Test microphone</span>
+                    <RefreshCw className="h-3 w-3" />
+                    <span>Refresh devices</span>
                   </button>
-                )}
+                </div>
+
+                <div className="relative">
+                  <select
+                    id="settings-mic-select"
+                    value={selectedDeviceId}
+                    onChange={(e) => {
+                      setSelectedDeviceId(e.target.value);
+                      trackSettingsChanged("microphone_device", e.target.value);
+                    }}
+                    className="w-full appearance-none rounded-xl border border-white/[0.1] bg-[#131315] px-3.5 py-2.5 pr-9 text-xs text-slate-100 outline-none transition focus:border-[#FF5722] cursor-pointer"
+                  >
+                    <option value="default">Default System Microphone</option>
+                    {availableDevices
+                      .filter((device) => device.deviceId !== "default")
+                      .map((device) => (
+                        <option key={device.deviceId} value={device.deviceId}>
+                          {device.label || `Microphone (${device.deviceId.slice(0, 8)})`}
+                        </option>
+                      ))}
+                  </select>
+                  <Sliders className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                </div>
               </div>
 
-              {isTestingMic && <ActiveMicTester onStop={() => setIsTestingMic(false)} />}
-            </div>
-
-            {!isMac() && (
-              <>
-                <div className="h-px bg-white/[0.06]" />
+              <div className="flex flex-col gap-3 p-4">
                 <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <div className="text-sm font-medium text-white">Microphone check</div>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Run a quick live level check to make sure your selected mic is unmuted.
+                    </p>
+                  </div>
+
+                  {!isTestingMic && (
+                    <button
+                      type="button"
+                      onClick={() => setIsTestingMic(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer active:scale-95 shrink-0"
+                    >
+                      <Mic className="h-3.5 w-3.5" />
+                      <span>Test microphone</span>
+                    </button>
+                  )}
+                </div>
+
+                {isTestingMic && <ActiveMicTester onStop={() => setIsTestingMic(false)} />}
+              </div>
+
+              {!isMac() && (
+                <div className="flex items-center justify-between gap-4 p-4">
                   <div>
                     <div className="text-sm font-medium text-white">Windows microphone permissions</div>
                     <p className="mt-0.5 text-xs text-slate-400">
@@ -660,14 +657,14 @@ export default function SettingsView({
                       trackMicrophoneSettingsOpened({ source: "main_window" });
                       invoke("open_microphone_settings").catch(() => {});
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181818] hover:bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 transition cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#131315] hover:bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 transition cursor-pointer shrink-0"
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
                     <span>Open privacy settings</span>
                   </button>
                 </div>
-              </>
-            )}
+              )}
+            </div>
           </div>
         )}
 
@@ -1059,71 +1056,69 @@ export default function SettingsView({
               </p>
             </div>
 
-            {/* Start on Boot */}
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <Power className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-sm font-medium text-white">
-                    {isMac() ? "Launch at Login" : "Start with Windows"}
-                  </div>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    Launch VoiceFlow minimized in the system tray when you sign in.
-                  </p>
-                </div>
-              </div>
-              <ToggleSwitch
-                checked={autostartEnabled}
-                onChange={onToggleAutostart}
-                label="Toggle start on boot"
-              />
-            </div>
-
-            <div className="h-px bg-white/[0.06]" />
-
-            {/* Anonymous Telemetry */}
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <Activity className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
-                <div>
-                  <div className="text-sm font-medium text-white">Anonymous telemetry</div>
-                  <p className="mt-0.5 text-xs text-slate-400">
-                    Share anonymous latency and crash metrics. Audio and dictated text never leave your computer.
-                  </p>
-                </div>
-              </div>
-              <ToggleSwitch
-                checked={telemetryEnabled}
-                onChange={() => {
-                  const updated = !telemetryEnabled;
-                  setTelemetryEnabled(updated);
-                  trackSettingsChanged("telemetry_enabled", updated);
-                }}
-                label="Toggle anonymous telemetry"
-              />
-            </div>
-
-            <div className="h-px bg-white/[0.06]" />
-
-            {/* Global Hotkey */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <Keyboard className="h-4 w-4 text-[#FF5722] shrink-0" />
+            <div className="rounded-xl border border-white/[0.08] bg-[#1D1D20] divide-y divide-white/[0.06]">
+              {/* Start on Boot */}
+              <div className="flex items-start justify-between gap-4 p-4">
+                <div className="flex items-start gap-3">
+                  <Power className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
                   <div>
-                    <div className="text-sm font-medium text-white">Global dictation shortcut</div>
+                    <div className="text-sm font-medium text-white">
+                      {isMac() ? "Launch at Login" : "Start with Windows"}
+                    </div>
                     <p className="mt-0.5 text-xs text-slate-400">
-                      Tap to toggle hands-free recording, or hold and release for push-to-talk.
+                      Launch VoiceFlow minimized in the system tray when you sign in.
                     </p>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <kbd className="vf-keycap">{shortcut.modKey}</kbd>
-                  <span className="text-xs text-slate-500 font-bold">+</span>
-                  <kbd className="vf-keycap">{shortcut.key}</kbd>
-                </div>
+                <ToggleSwitch
+                  checked={autostartEnabled}
+                  onChange={onToggleAutostart}
+                  label="Toggle start on boot"
+                />
               </div>
-              <p className="pl-7 text-xs text-slate-400 leading-relaxed">{shortcut.description}</p>
+
+              {/* Anonymous Telemetry */}
+              <div className="flex items-start justify-between gap-4 p-4">
+                <div className="flex items-start gap-3">
+                  <Activity className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-sm font-medium text-white">Anonymous telemetry</div>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Share anonymous latency and crash metrics. Audio and dictated text never leave your computer.
+                    </p>
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={telemetryEnabled}
+                  onChange={() => {
+                    const updated = !telemetryEnabled;
+                    setTelemetryEnabled(updated);
+                    trackSettingsChanged("telemetry_enabled", updated);
+                  }}
+                  label="Toggle anonymous telemetry"
+                />
+              </div>
+
+              {/* Global Hotkey */}
+              <div className="flex flex-col gap-3 p-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <Keyboard className="h-4 w-4 text-[#FF5722] shrink-0" />
+                    <div>
+                      <div className="text-sm font-medium text-white">Global dictation shortcut</div>
+                      <p className="mt-0.5 text-xs text-slate-400">
+                        Tap to toggle hands-free recording, or hold and release for push-to-talk.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <kbd className="vf-keycap">{shortcut.modKey}</kbd>
+                    <span className="text-xs text-slate-500 font-bold">+</span>
+                    <kbd className="vf-keycap">{shortcut.key}</kbd>
+                  </div>
+                </div>
+                <p className="pl-7 text-xs text-slate-400 leading-relaxed">{shortcut.description}</p>
+              </div>
             </div>
           </div>
         )}
@@ -1182,7 +1177,7 @@ export default function SettingsView({
             <div className="h-px bg-white/[0.06]" />
 
             {/* Software Updates */}
-            <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="rounded-xl border border-white/[0.08] bg-[#1D1D20] p-4 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="text-sm font-medium text-white">VoiceFlow Desktop</div>
                 <p className="mt-0.5 text-xs text-slate-400">
@@ -1195,7 +1190,7 @@ export default function SettingsView({
                   <button
                     type="button"
                     onClick={handleCheckForUpdates}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181818] hover:bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-slate-200 transition cursor-pointer active:scale-95"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#131315] hover:bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-slate-200 transition cursor-pointer active:scale-95"
                   >
                     <RefreshCw className="h-3.5 w-3.5 text-slate-400" />
                     <span>Check for updates</span>
@@ -1203,7 +1198,7 @@ export default function SettingsView({
                 )}
 
                 {updateStatus === "checking" && (
-                  <div className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#141414] px-3.5 py-2 text-xs text-slate-300">
+                  <div className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#131315] px-3.5 py-2 text-xs text-slate-300">
                     <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#FF5722]" />
                     <span>Checking for updates…</span>
                   </div>

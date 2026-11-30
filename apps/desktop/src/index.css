@@ -28,11 +28,11 @@
   /* =========================================================================
      1. SURFACES & CANVAS (Graphite & Obsidian)
      ========================================================================= */
-  --vf-canvas-bg: #212121;          /* Primary app background */
-  --vf-canvas-subtle: #1c1c1c;      /* Inset sections & secondary canvas */
-  --vf-card-bg: #181818;            /* Bento cards, panels, sidebars */
-  --vf-surface-elevated: #16171d;   /* Windows, modals, floating HUD */
-  --vf-surface-inset: #0e1015;      /* Code editor canvas, console trays */
+  --vf-canvas-bg: #171719;          /* Primary matte obsidian canvas */
+  --vf-canvas-subtle: #141416;      /* Inset sections & recessed chrome */
+  --vf-card-bg: #1D1D20;            /* Bento cards, panels, grouped settings */
+  --vf-surface-elevated: #16171D;   /* Windows, modals, floating HUD */
+  --vf-surface-inset: #111114;      /* Code editor canvas, console trays */
   --vf-surface-hover: rgba(255, 255, 255, 0.05);
   --vf-surface-active: rgba(255, 255, 255, 0.08);
 
@@ -115,6 +115,7 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior-x: none;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -179,13 +180,13 @@ body,
   box-shadow: none;
 }
 
-/* Background Dot-Grid Texture */
+/* Studio Matte Obsidian Backdrop (replaces noisy dot-grid) */
+.vf-studio-bg,
 .vf-dot-grid,
 .bg-warm-dot-grid,
 .bg-dot-grid {
-  background-color: #212121;
-  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
-  background-size: 28px 28px;
+  background-color: var(--vf-canvas-bg);
+  background-image: radial-gradient(ellipse 75% 45% at 50% 0%, rgba(255, 87, 34, 0.045), transparent 70%);
 }
 
 /* Custom Native Windows Dark Scrollbar */
@@ -199,12 +200,12 @@ body,
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #3a3a3a;
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #4a4a4a;
+  background: rgba(255, 255, 255, 0.24);
 }
 
 /* VoiceFlow Graphite Surface Cards */

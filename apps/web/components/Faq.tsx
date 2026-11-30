@@ -12,23 +12,23 @@ const FAQS = [
   },
   {
     q: "Which applications can I dictate into?",
-    a: "Every single one! Because VoiceFlow simulates native keyboard keystrokes via low-level OS input hooks, you can dictate directly into Slack, VS Code, Notion, Discord, Google Docs, Chrome, Safari, Notes, Xcode, and terminal consoles on both Windows and macOS.",
+    a: "Every single one! Because VoiceFlow simulates native keyboard keystrokes via low-level Windows input hooks, you can dictate directly into Slack, VS Code, Notion, Discord, Google Docs, Chrome, Word, and Windows Terminal.",
   },
   {
     q: "Is my microphone audio or voice data ever stored or recorded?",
-    a: "Never. Your microphone audio is processed strictly in volatile RAM by the local Whisper engine and is wiped immediately after transcription. No audio recordings or transcript logs are ever saved to external servers or your hard drive.",
+    a: "Never. Your microphone audio is processed strictly in volatile RAM by the local speech engine and is wiped immediately after transcription. Your dictation history stays local on your own device.",
   },
   {
     q: "What are the hardware and system requirements?",
-    a: "VoiceFlow supports 64-bit Windows 10 & 11, as well as macOS 12+ (Monterey, Ventura, Sonoma, Sequoia) on both Apple Silicon (M1/M2/M3/M4) and Intel Macs. It runs in real-time on standard CPUs with 4 GB+ RAM — zero expensive GPU required.",
+    a: "VoiceFlow supports 64-bit Windows 10 & 11 and runs in real-time on standard CPUs with 4 GB+ RAM — zero expensive GPU required.",
   },
   {
     q: "How does VoiceFlow avoid stealing window focus?",
     a: "VoiceFlow utilizes the native Windows WS_EX_NOACTIVATE window style. The stealth HUD floats right above your cursor without switching active window focus, minimizing full-screen apps, or interrupting your typing flow.",
   },
   {
-    q: "Can I customize the hotkey and add technical vocabulary?",
-    a: "By default, VoiceFlow uses Ctrl + Space because it is fast, ergonomic, and does not conflict with standard Windows shortcuts. You can also add proprietary acronyms, technical terms, and client names inside the Vocabulary manager for 100% spelling precision.",
+    q: "Can I customize the dictation hotkey and speech engine?",
+    a: "Yes. By default, VoiceFlow uses Ctrl + Space, and you can record any custom global shortcut inside Settings → System & Shortcut. You can also switch between real-time Moonshine v2 English streaming and Whisper-only mode.",
   },
 ];
 

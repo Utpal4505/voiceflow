@@ -1,18 +1,19 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Menu, X } from "lucide-react";
+import { ChevronDown, Download, ExternalLink, Menu, X } from "lucide-react";
 import { triggerDownloadToast } from "./DownloadToast";
 import { VoiceFlowLogo } from "./VoiceFlowLogo";
-import { WindowsIcon, AppleIcon, DOWNLOAD_URLS, useDetectedOS } from "./PlatformIcons";
-import { trackDownloadClicked, trackEvent } from "../lib/analytics";
+import { WindowsIcon, MicrosoftStoreIcon, DOWNLOAD_URLS } from "./PlatformIcons";
+import { trackDownloadClicked, trackEvent, trackExternalLinkClicked } from "../lib/analytics";
 
 export default function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [scrolled, setScrolled] = useState(false);
-  const detectedOS = useDetectedOS();
+  const dropdownRef = useRef<HTMLDivElement>(null);
 
   const navLinks = [
     { label: "Features", href: "#features" },
@@ -29,6 +30,29 @@ export default function Navbar() {
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
+
+  useEffect(() => {
+    if (!downloadMenuOpen) return;
+
+    const handleClickOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setDownloadMenuOpen(false);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setDownloadMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [downloadMenuOpen]);
 
   return (
     <header
@@ -50,11 +74,9 @@ export default function Navbar() {
             <div className="transition-transform group-hover:scale-105 filter drop-shadow-md">
               <VoiceFlowLogo className="h-8 w-8" />
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm sm:text-base font-bold tracking-tight text-white font-sans">
-                VoiceFlow
-              </span>
-            </div>
+            <span className="text-sm sm:text-base font-bold tracking-tight text-white font-sans">
+              VoiceFlow
+            </span>
           </a>
 
           {/* Center: Interactive Nav Links with Framer Motion Sliding Pill */}
@@ -91,54 +113,147 @@ export default function Navbar() {
             })}
           </nav>
 
-          {/* Right: Tactile Auto-Detecting Single Download CTA Button */}
-          <div className="hidden sm:flex items-center">
-            <motion.a
-              href={detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows}
-              download
-              onClick={() => {
-                triggerDownloadToast(detectedOS);
-                trackDownloadClicked({
-                  platform: detectedOS,
-                  location: "navbar",
-                  url: detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
-                });
-              }}
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              className="flex items-center gap-2 rounded-xl bg-white hover:bg-slate-100 px-3.5 py-1.5 text-xs font-semibold text-[#111827] shadow-[0_2px_12px_rgba(255,255,255,0.12)] transition-all cursor-pointer font-sans"
-            >
-              {detectedOS === "mac" ? (
-                <AppleIcon className="h-3.5 w-3.5 shrink-0 text-[#111827]" />
-              ) : (
-                <WindowsIcon className="h-3.5 w-3.5 shrink-0" />
+          {/* Right: Split Microsoft Store Primary CTA + GitHub Download Dropdown */}
+          <div ref={dropdownRef} className="hidden sm:flex items-center relative">
+            <div className="inline-flex items-center rounded-xl bg-white shadow-[0_2px_14px_rgba(255,255,255,0.14)] ring-1 ring-white/25 overflow-hidden">
+              <a
+                href={DOWNLOAD_URLS.microsoftStore}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  setDownloadMenuOpen(false);
+                  trackExternalLinkClicked("Microsoft Store (Navbar)", DOWNLOAD_URLS.microsoftStore);
+                }}
+                className="flex items-center gap-2 pl-3.5 pr-3 py-1.5 text-xs font-semibold text-[#111827] hover:bg-slate-100 transition-colors cursor-pointer font-sans"
+              >
+                <MicrosoftStoreIcon className="h-3.5 w-3.5 shrink-0" />
+                <span>Download</span>
+              </a>
+
+              <div className="h-4 w-px bg-slate-900/15" />
+
+              <button
+                type="button"
+                onClick={() => setDownloadMenuOpen((prev) => !prev)}
+                aria-expanded={downloadMenuOpen}
+                aria-haspopup="menu"
+                aria-label="More download options"
+                className="flex items-center justify-center px-2 py-1.5 text-[#111827] hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <ChevronDown
+                  className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                    downloadMenuOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+            </div>
+
+            <AnimatePresence>
+              {downloadMenuOpen && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                  transition={{ duration: 0.16, ease: "easeOut" }}
+                  role="menu"
+                  className="absolute right-0 top-full mt-2.5 w-72 rounded-2xl border border-white/12 bg-[#161618]/95 backdrop-blur-2xl p-1.5 shadow-[0_24px_56px_rgba(0,0,0,0.85)] z-50"
+                >
+                  <a
+                    href={DOWNLOAD_URLS.microsoftStore}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    role="menuitem"
+                    onClick={() => {
+                      setDownloadMenuOpen(false);
+                      trackExternalLinkClicked(
+                        "Microsoft Store (Navbar Dropdown)",
+                        DOWNLOAD_URLS.microsoftStore
+                      );
+                    }}
+                    className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-white/[0.08] transition-colors group"
+                  >
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05]">
+                      <MicrosoftStoreIcon className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-semibold text-white">Microsoft Store</span>
+                        <span className="rounded bg-emerald-500/15 border border-emerald-500/25 px-1.5 py-0.5 text-[10px] font-medium text-emerald-400 leading-none">
+                          Recommended
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-400 truncate">
+                        Signed MSIX • Automatic updates
+                      </p>
+                    </div>
+                    <ExternalLink className="h-3.5 w-3.5 text-slate-500 group-hover:text-slate-300 shrink-0" />
+                  </a>
+
+                  <a
+                    href={DOWNLOAD_URLS.windows}
+                    download
+                    role="menuitem"
+                    onClick={() => {
+                      setDownloadMenuOpen(false);
+                      triggerDownloadToast("windows");
+                      trackDownloadClicked({
+                        platform: "windows",
+                        location: "navbar",
+                        url: DOWNLOAD_URLS.windows,
+                      });
+                    }}
+                    className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-white/[0.08] transition-colors group"
+                  >
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05]">
+                      <WindowsIcon className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-semibold text-white">GitHub Installer</span>
+                        <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-slate-300 leading-none">
+                          .exe
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] text-slate-400 truncate">
+                        Direct Windows setup (~25 MB)
+                      </p>
+                    </div>
+                    <Download className="h-3.5 w-3.5 text-slate-500 group-hover:text-slate-300 shrink-0" />
+                  </a>
+
+                  <div className="my-1.5 h-px bg-white/[0.08]" />
+
+                  <a
+                    href={DOWNLOAD_URLS.releases}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    role="menuitem"
+                    onClick={() => {
+                      setDownloadMenuOpen(false);
+                      trackExternalLinkClicked("GitHub Releases (Navbar Dropdown)", DOWNLOAD_URLS.releases);
+                    }}
+                    className="flex items-center justify-between rounded-xl px-3 py-2 text-[11px] font-medium text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors"
+                  >
+                    <span>All GitHub Releases &amp; Portable .zip</span>
+                    <ExternalLink className="h-3 w-3 shrink-0" />
+                  </a>
+                </motion.div>
               )}
-              <span>
-                {detectedOS === "mac" ? "Download for Mac" : "Download for Windows"}
-              </span>
-            </motion.a>
+            </AnimatePresence>
           </div>
 
-          {/* Mobile Hamburger & Quick Get Button */}
+          {/* Mobile Hamburger & Direct Store Button */}
           <div className="flex items-center gap-2 sm:hidden">
             <a
-              href={detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows}
-              download
-              onClick={() => {
-                triggerDownloadToast(detectedOS);
-                trackDownloadClicked({
-                  platform: detectedOS,
-                  location: "mobile_header",
-                  url: detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
-                });
-              }}
+              href={DOWNLOAD_URLS.microsoftStore}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() =>
+                trackExternalLinkClicked("Microsoft Store (Mobile Header)", DOWNLOAD_URLS.microsoftStore)
+              }
               className="flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-[#111827]"
             >
-              {detectedOS === "mac" ? (
-                <AppleIcon className="h-3 w-3 shrink-0 text-[#111827]" />
-              ) : (
-                <WindowsIcon className="h-3 w-3 shrink-0" />
-              )}
+              <MicrosoftStoreIcon className="h-3.5 w-3.5 shrink-0" />
               <span>Download</span>
             </a>
             <button
@@ -151,7 +266,7 @@ export default function Navbar() {
           </div>
         </div>
 
-        {/* Mobile Drawer (Clean floating dropdown) */}
+        {/* Mobile Drawer */}
         <AnimatePresence>
           {mobileMenuOpen && (
             <motion.div
@@ -176,59 +291,38 @@ export default function Navbar() {
               ))}
               <div className="pt-2 border-t border-white/10 space-y-2">
                 <a
-                  href={detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows}
-                  download
+                  href={DOWNLOAD_URLS.microsoftStore}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   onClick={() => {
-                    triggerDownloadToast(detectedOS);
-                    trackDownloadClicked({
-                      platform: detectedOS,
-                      location: "mobile_drawer",
-                      url: detectedOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
-                    });
+                    trackExternalLinkClicked(
+                      "Microsoft Store (Mobile Drawer)",
+                      DOWNLOAD_URLS.microsoftStore
+                    );
                     setMobileMenuOpen(false);
                   }}
                   className="flex items-center justify-center gap-2 rounded-xl bg-white py-2.5 text-xs font-bold text-[#111827] shadow-sm font-sans"
                 >
-                  {detectedOS === "mac" ? (
-                    <AppleIcon className="h-3.5 w-3.5 shrink-0 text-[#111827]" />
-                  ) : (
-                    <WindowsIcon className="h-3.5 w-3.5 shrink-0" />
-                  )}
-                  <span>
-                    {detectedOS === "mac"
-                      ? "Download for macOS (.dmg)"
-                      : "Download for Windows (.exe)"}
-                  </span>
+                  <MicrosoftStoreIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>Get from Microsoft Store</span>
                 </a>
-                <div className="text-center">
-                  <a
-                    href={detectedOS === "mac" ? DOWNLOAD_URLS.windows : DOWNLOAD_URLS.mac}
-                    download
-                    onClick={() => {
-                      const altOS = detectedOS === "mac" ? "windows" : "mac";
-                      triggerDownloadToast(altOS);
-                      trackDownloadClicked({
-                        platform: altOS,
-                        location: "mobile_drawer",
-                        url: altOS === "mac" ? DOWNLOAD_URLS.mac : DOWNLOAD_URLS.windows,
-                      });
-                      setMobileMenuOpen(false);
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white underline underline-offset-2 decoration-white/20"
-                  >
-                    {detectedOS === "mac" ? (
-                      <>
-                        <WindowsIcon className="h-3 w-3 inline" />
-                        <span>Looking for Windows (.exe)?</span>
-                      </>
-                    ) : (
-                      <>
-                        <AppleIcon className="h-3 w-3 inline" />
-                        <span>Looking for macOS (.dmg)?</span>
-                      </>
-                    )}
-                  </a>
-                </div>
+                <a
+                  href={DOWNLOAD_URLS.windows}
+                  download
+                  onClick={() => {
+                    triggerDownloadToast("windows");
+                    trackDownloadClicked({
+                      platform: "windows",
+                      location: "mobile_drawer",
+                      url: DOWNLOAD_URLS.windows,
+                    });
+                    setMobileMenuOpen(false);
+                  }}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 py-2.5 text-xs font-semibold text-white hover:bg-white/10 transition-colors font-sans"
+                >
+                  <WindowsIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span>Download GitHub Installer (.exe)</span>
+                </a>
               </div>
             </motion.div>
           )}

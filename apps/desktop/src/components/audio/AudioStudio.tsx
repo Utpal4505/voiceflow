@@ -7,7 +7,6 @@ import {
   CheckCircle2,
   Sliders,
   Clock,
-  ArrowRight,
   Square,
   ShieldAlert,
   Keyboard,
@@ -38,7 +37,7 @@ interface Props {
   translateToEnglish: boolean;
   onToggleTranslate: (enabled: boolean) => void;
   onNavigateHistory?: () => void;
-  onNavigateModels?: () => void;
+  onNavigateEngines?: () => void;
   liveText?: string;
   sessionState?: string;
   onClearText?: () => void;
@@ -57,7 +56,7 @@ export default function AudioStudio({
   translateToEnglish,
   onToggleTranslate,
   onNavigateHistory,
-  onNavigateModels,
+  onNavigateEngines,
   liveText = "",
   sessionState = "idle",
   onClearText,
@@ -320,17 +319,16 @@ export default function AudioStudio({
           <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
             <div className="flex items-center gap-2">
               <Clock className="h-4 w-4 text-slate-400" />
-              <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
-                Recent Voice Dictations
+              <h3 className="text-xs font-semibold text-white">
+                Recent dictations
               </h3>
             </div>
             {onNavigateHistory && (
               <button
                 onClick={onNavigateHistory}
-                className="flex items-center gap-1 text-[11px] text-[#FF5722] hover:text-[#FF7A50] transition font-medium cursor-pointer"
+                className="text-[11px] text-[#FF5722] hover:text-[#FF7A50] transition font-medium cursor-pointer"
               >
-                <span>View Full Log</span>
-                <ArrowRight className="h-3 w-3" />
+                View all
               </button>
             )}
           </div>
@@ -347,12 +345,19 @@ export default function AudioStudio({
                   className="surface-card-hover rounded-lg border border-white/[0.04] bg-[#141414] p-3 flex flex-col gap-1.5 transition"
                 >
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span className="font-mono text-slate-500">
-                      {new Date(item.timestamp).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-slate-500">
+                        {new Date(item.timestamp).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                      {item.mode && (
+                        <span className="rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
+                          {item.mode === "translate" ? "TR→EN" : "EN"}
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-2">
                       <span className="text-slate-500">{item.wordCount} words</span>
                       <button
@@ -384,14 +389,18 @@ export default function AudioStudio({
         <div className="surface-card rounded-2xl p-5 flex flex-col gap-4">
           <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
             <div>
-              <h3 className="text-xs font-semibold text-white uppercase tracking-wider">
-                Microphone Hardware
+              <h3 className="text-xs font-semibold text-white">
+                Microphone hardware
               </h3>
-              <p className="text-[11px] text-slate-400">Input source and sensitivity monitoring</p>
+              <p className="text-[11px] text-slate-400">Input source and live audio level</p>
             </div>
-            <span className="flex items-center gap-1 text-[11px] text-emerald-400 font-medium">
+            <span
+              className={`flex items-center gap-1 text-[11px] font-medium ${
+                isRecording ? "text-emerald-400" : "text-slate-400"
+              }`}
+            >
               <CheckCircle2 className="h-3 w-3" />
-              16kHz Active
+              {isRecording ? "Active · 16kHz" : "Standby · 16kHz"}
             </span>
           </div>
 
@@ -487,17 +496,17 @@ export default function AudioStudio({
 
         {/* Active Dual-Engine Route Card */}
         <div
-          onClick={onNavigateModels}
+          onClick={onNavigateEngines}
           className="surface-card surface-card-hover rounded-2xl p-5 flex items-center justify-between cursor-pointer transition"
-          title="Click to manage downloaded speech models"
+          title="Configure speech engines in Settings"
         >
           <div className="flex items-center gap-3.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF5722]/15 text-[#FF5722] border border-[#FF5722]/25 shadow-sm shadow-[#FF5722]/20">
               <Sparkles className="h-5 w-5" />
             </div>
             <div className="flex flex-col">
-              <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400">
-                {translateToEnglish ? "Translation Engine" : "English Streaming Engine"}
+              <span className="text-[11px] font-medium text-slate-400">
+                {translateToEnglish ? "Translation engine" : "English streaming engine"}
               </span>
               <span className="text-sm font-semibold text-white">
                 {translateToEnglish
@@ -508,16 +517,13 @@ export default function AudioStudio({
               </span>
               <span className="text-[11px] text-slate-500">
                 {translateToEnglish
-                  ? "Auto-detect any language → English translation"
+                  ? "Auto-detect any language into fluent English"
                   : "135 MB · Real-time word-by-word streaming"}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 text-xs text-[#FF5722] font-semibold">
-            <span>Manage</span>
-            <ArrowRight className="h-3.5 w-3.5" />
-          </div>
+          <span className="text-xs text-[#FF5722] font-semibold">Configure</span>
         </div>
 
         {/* Global Typing Shortcut Card */}
@@ -525,8 +531,8 @@ export default function AudioStudio({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <Keyboard className="h-4 w-4 text-[#FF5722]" />
-              <span className="text-xs font-semibold text-white uppercase tracking-wider">
-                Global Voice Typing
+              <span className="text-xs font-semibold text-white">
+                Global voice typing
               </span>
             </div>
             <div className="flex items-center gap-1 font-mono text-xs font-semibold text-white">

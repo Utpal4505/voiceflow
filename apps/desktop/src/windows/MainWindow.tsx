@@ -2,16 +2,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState, useRef, useCallback } from "react";
 import AudioStudio from "../components/audio/AudioStudio";
-import ModelManager from "../components/models/ModelManager";
 import HistoryView from "../components/history/HistoryView";
-import SettingsView from "../components/settings/SettingsView";
+import SettingsView, { type SettingsSection } from "../components/settings/SettingsView";
 import UpdateModal from "../components/updater/UpdateModal";
 import { useAudio } from "../hooks/useAudio";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useHistoryStore } from "../stores/historyStore";
 import VoiceFlowLogo from "../components/common/VoiceFlowLogo";
-import { Mic, Cpu, History, Loader2, Settings } from "lucide-react";
+import { Mic, History, Loader2, Settings } from "lucide-react";
 import {
   trackAppLaunched,
   trackSpeechStarted,
@@ -19,10 +18,11 @@ import {
   trackSpeechFailed,
 } from "../lib/telemetry";
 
-export type NavTab = "studio" | "models" | "history" | "settings";
+export type NavTab = "studio" | "history" | "settings";
 
 export default function MainWindow() {
   const [activeTab, setActiveTab] = useState<NavTab>("studio");
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("speech");
   const [liveText, setLiveText] = useState("");
   const [autostartEnabled, setAutostartEnabled] = useState(false);
 
@@ -144,12 +144,15 @@ export default function MainWindow() {
       hasInsertedRef.current = true;
 
       const durationMs = Date.now() - (startTimeRef.current || Date.now());
+      const isTranslate = useSettingsStore.getState().translateToEnglish;
 
       // Add to persistent history
       addHistoryItem({
         text: cleanText,
         timestamp: Date.now(),
         durationMs,
+        mode: isTranslate ? "translate" : "en",
+        modelId: transcript?.metrics?.modelId,
       });
 
       // Track speech passed (success) in PostHog telemetry
@@ -354,8 +357,7 @@ export default function MainWindow() {
 
   const navItems = [
     { id: "studio" as NavTab, label: "Voice Studio", icon: Mic },
-    { id: "models" as NavTab, label: "Neural Models", icon: Cpu },
-    { id: "history" as NavTab, label: "History Log", icon: History, count: history.length },
+    { id: "history" as NavTab, label: "History", icon: History, count: history.length },
     { id: "settings" as NavTab, label: "Settings", icon: Settings },
   ];
 
@@ -404,9 +406,8 @@ export default function MainWindow() {
           })}
         </nav>
 
-        {/* Right: Status Indicator & Settings Trigger */}
+        {/* Right: Engine Connection Status */}
         <div className="flex items-center gap-3">
-          {/* Live Dictation State / Engine Badge */}
           {isRecording ? (
             <div className="flex items-center gap-2 rounded-full border border-[#FF5722]/40 bg-[#FF5722]/15 px-3 py-1 text-xs text-[#FFA07A] animate-pulse">
               <span className="h-2 w-2 rounded-full bg-[#FF5722] shadow-[0_0_8px_rgba(255,87,34,0.8)]" />
@@ -433,19 +434,6 @@ export default function MainWindow() {
               </span>
             </div>
           )}
-
-          {/* Clean Settings Shortcut Button */}
-          <button
-            onClick={() => setActiveTab("settings")}
-            className={`rounded-lg border p-2 transition cursor-pointer active:scale-95 shadow-inner ${
-              activeTab === "settings"
-                ? "border-[#FF5722]/50 bg-[#FF5722]/15 text-[#FF5722]"
-                : "border-white/[0.08] bg-[#141414] hover:bg-white/[0.06] hover:border-white/[0.16] text-slate-400 hover:text-white"
-            }`}
-            title="Open Settings"
-          >
-            <Settings className="h-4 w-4" />
-          </button>
         </div>
       </header>
 
@@ -469,20 +457,13 @@ export default function MainWindow() {
             translateToEnglish={translateToEnglish}
             onToggleTranslate={setTranslateToEnglish}
             onNavigateHistory={() => setActiveTab("history")}
-            onNavigateModels={() => setActiveTab("models")}
+            onNavigateEngines={() => {
+              setSettingsSection("engines");
+              setActiveTab("settings");
+            }}
             liveText={liveText}
             sessionState={sessionState}
             onClearText={() => setLiveText("")}
-          />
-        )}
-
-        {activeTab === "models" && (
-          <ModelManager
-            models={models}
-            downloadProgressMap={downloadProgressMap}
-            onDownload={downloadModel}
-            onDelete={deleteModel}
-            onSetActive={setActiveModel}
           />
         )}
 
@@ -490,9 +471,16 @@ export default function MainWindow() {
 
         {activeTab === "settings" && (
           <SettingsView
+            initialSection={settingsSection}
+            onSectionChange={setSettingsSection}
             autostartEnabled={autostartEnabled}
             onToggleAutostart={handleToggleAutostart}
             hardwareProfile={hardwareProfile}
+            models={models}
+            downloadProgressMap={downloadProgressMap}
+            onDownloadModel={downloadModel}
+            onDeleteModel={deleteModel}
+            onSetActiveModel={setActiveModel}
             onOpenUpdateModal={() => triggerUpdateCheckRef.current?.()}
           />
         )}

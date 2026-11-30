@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { writeText as writeClipboardText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useRef, useCallback, useState } from "react";
 import WaveformBars from "../components/overlay/WaveformBars";
 import { useAudio } from "../hooks/useAudio";
@@ -30,7 +31,8 @@ export default function OverlayWindow() {
   } | null>(null);
 
   const { addHistoryItem } = useHistoryStore();
-  const { initDeviceListener, translateToEnglish, setTranslateToEnglish } = useSettingsStore();
+  const { initDeviceListener, translateToEnglish, setTranslateToEnglish, autoPasteEnabled } =
+    useSettingsStore();
 
   useEffect(() => {
     const unlisten = initDeviceListener();
@@ -140,11 +142,13 @@ export default function OverlayWindow() {
           lowerText.startsWith("youtube ");
 
         // Commands: 750ms silence window for instant execution without pressing Enter
-        // Long dictation: 2200ms silence window to allow natural thinking pauses
-        const silenceLimitMs = isCommand ? 750 : 2200;
+        // Dictation: user-configurable pause timeout (default 2200ms)
+        const { autoSubmitDelayMs } = useSettingsStore.getState();
+        const silenceLimitMs = isCommand ? 750 : autoSubmitDelayMs;
+        const countdownTriggerMs = Math.min(1200, Math.round(silenceLimitMs * 0.55));
 
-        // Visual Countdown during dictation thinking pause (at >= 1200ms)
-        if (!isCommand && silenceMs >= 1200 && silenceMs < silenceLimitMs) {
+        // Visual Countdown during dictation thinking pause
+        if (!isCommand && silenceMs >= countdownTriggerMs && silenceMs < silenceLimitMs) {
           const remainingSec = Math.max(1, Math.ceil((silenceLimitMs - silenceMs) / 1000));
           setCountdownSeconds(remainingSec);
         } else {
@@ -263,12 +267,15 @@ export default function OverlayWindow() {
       }
 
       hasInsertedRef.current = true;
+      const { translateToEnglish: isTranslateMode, autoPasteEnabled } = useSettingsStore.getState();
 
       // Add to local history log
       addHistoryItem({
         text: processedText,
         timestamp: Date.now(),
         durationMs: Date.now() - (startTimeRef.current || Date.now()),
+        mode: isTranslateMode ? "translate" : "en",
+        modelId: transcript?.metrics?.modelId,
       });
 
       const totalLatencyMs = Date.now() - (startTimeRef.current || Date.now());
@@ -279,9 +286,19 @@ export default function OverlayWindow() {
 
       const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
       try {
-        console.log("[Overlay] Invoking Tauri 'insert_text' command...");
-        await invoke("insert_text", { text: processedText });
-        console.log("[Overlay] 'insert_text' invocation resolved successfully");
+        if (autoPasteEnabled) {
+          console.log("[Overlay] Invoking Tauri 'insert_text' command...");
+          await invoke("insert_text", { text: processedText });
+          console.log("[Overlay] 'insert_text' invocation resolved successfully");
+        } else {
+          console.log("[Overlay] Copy-only mode enabled: writing transcript to clipboard...");
+          try {
+            await writeClipboardText(processedText);
+          } catch {
+            await navigator.clipboard.writeText(processedText);
+          }
+          await invoke("hide_overlay").catch(() => {});
+        }
 
         // Telemetry: Record successful dictation metrics (Passed)
         trackSpeechPassed({
@@ -582,7 +599,9 @@ export default function OverlayWindow() {
                 </span>
               ) : sessionState === "done" ? (
                 <span className="text-[#10B981] font-semibold">
-                  {transcript?.text ? `Inserting: "${transcript.text}"` : "Done!"}
+                  {transcript?.text
+                    ? `${autoPasteEnabled ? "Inserting" : "Copied"}: "${transcript.text}"`
+                    : "Done!"}
                 </span>
               ) : sessionState === "error" || sessionError || audioError ? (
                 <button

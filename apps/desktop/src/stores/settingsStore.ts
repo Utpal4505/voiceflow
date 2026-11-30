@@ -29,6 +29,8 @@ interface SettingsState {
   enrollmentInfo: EnrollmentInfo;
   voiceActionsEnabled: boolean;
   translateToEnglish: boolean;
+  autoSubmitDelayMs: number;
+  autoPasteEnabled: boolean;
 
   setSelectedDeviceId: (id: string) => void;
   setTelemetryEnabled: (enabled: boolean) => void;
@@ -37,6 +39,8 @@ interface SettingsState {
   setWakeWordSensitivity: (sensitivity: number) => Promise<void>;
   setVoiceActionsEnabled: (enabled: boolean) => void;
   setTranslateToEnglish: (enabled: boolean) => void;
+  setAutoSubmitDelayMs: (delayMs: number) => void;
+  setAutoPasteEnabled: (enabled: boolean) => void;
   refreshDevices: () => Promise<void>;
   refreshEnrollment: () => Promise<void>;
   resetEnrollment: (phrase: string) => Promise<void>;
@@ -49,6 +53,14 @@ const STORAGE_KEY_WW_PHRASE = "voiceflow_wakeword_phrase";
 const STORAGE_KEY_WW_SENSITIVITY = "voiceflow_wakeword_sensitivity";
 const STORAGE_KEY_VOICE_ACTIONS = "voiceflow_voice_actions_enabled";
 const STORAGE_KEY_TRANSLATE = "voiceflow_translate_to_english";
+const STORAGE_KEY_SUBMIT_DELAY = "voiceflow_auto_submit_delay_ms";
+const STORAGE_KEY_AUTO_PASTE = "voiceflow_auto_paste_enabled";
+
+function loadInitialSubmitDelay(): number {
+  if (typeof window === "undefined") return 2200;
+  const raw = Number(localStorage.getItem(STORAGE_KEY_SUBMIT_DELAY));
+  return Number.isFinite(raw) && raw >= 1000 && raw <= 3500 ? raw : 2200;
+}
 
 let isMonitoringInitialized = false;
 
@@ -133,6 +145,19 @@ function startGlobalDeviceMonitoring() {
       }
     }).catch(() => {});
 
+    listen<{ delayMs: number }>("settings:auto-submit-delay-changed", (event) => {
+      const delayMs = event.payload?.delayMs;
+      if (typeof delayMs === "number" && delayMs >= 1000 && delayMs <= 3500) {
+        useSettingsStore.setState({ autoSubmitDelayMs: delayMs });
+      }
+    }).catch(() => {});
+
+    listen<{ enabled: boolean }>("settings:auto-paste-changed", (event) => {
+      if (typeof event.payload?.enabled === "boolean") {
+        useSettingsStore.setState({ autoPasteEnabled: event.payload.enabled });
+      }
+    }).catch(() => {});
+
     listen("wake-word:calibration-complete", () => {
       console.log("[SettingsStore] Calibration complete event received, refreshing enrollment info");
       useSettingsStore.getState().refreshEnrollment();
@@ -160,6 +185,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   wakeWordSensitivity: initialWw.sensitivity,
   voiceActionsEnabled: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_VOICE_ACTIONS) !== "false" : true,
   translateToEnglish: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_TRANSLATE) === "true" : false,
+  autoSubmitDelayMs: loadInitialSubmitDelay(),
+  autoPasteEnabled: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_AUTO_PASTE) !== "false" : true,
   enrollmentInfo: {
     hasHeyVoiceflow: false,
     hasHeyFlow: false,
@@ -197,6 +224,27 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ translateToEnglish: enabled });
     try {
       emit("settings:translate-changed", { enabled }).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  setAutoSubmitDelayMs: (delayMs: number) => {
+    const clamped = Math.min(3500, Math.max(1000, Math.round(delayMs)));
+    localStorage.setItem(STORAGE_KEY_SUBMIT_DELAY, String(clamped));
+    set({ autoSubmitDelayMs: clamped });
+    try {
+      emit("settings:auto-submit-delay-changed", { delayMs: clamped }).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  setAutoPasteEnabled: (enabled: boolean) => {
+    localStorage.setItem(STORAGE_KEY_AUTO_PASTE, String(enabled));
+    set({ autoPasteEnabled: enabled });
+    try {
+      emit("settings:auto-paste-changed", { enabled }).catch(() => {});
     } catch {
       // In browser preview
     }

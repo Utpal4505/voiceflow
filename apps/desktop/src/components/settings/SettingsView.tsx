@@ -1,14 +1,19 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { check } from "@tauri-apps/plugin-updater";
+import { ModelInfo, WhisperModelId } from "@voiceflow/contracts";
 import {
   Activity,
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ClipboardCopy,
   Compass,
   Cpu,
+  Download,
   ExternalLink,
   Globe,
+  HardDrive,
   Keyboard,
   Languages,
   Mic,
@@ -18,6 +23,8 @@ import {
   Sliders,
   Sparkles,
   Square,
+  Timer,
+  Trash2,
   Zap,
 } from "lucide-react";
 import { useAudio } from "../../hooks/useAudio";
@@ -26,9 +33,17 @@ import { useSettingsStore, WakeWordPhrase } from "../../stores/settingsStore";
 import { getShortcutDisplay, isMac } from "../../utils/platform";
 import VoiceCalibrationModal from "./VoiceCalibrationModal";
 
-type SettingsSection = "speech" | "audio" | "wake-word" | "system" | "hardware";
+export type SettingsSection =
+  | "speech"
+  | "audio"
+  | "wake-word"
+  | "engines"
+  | "system"
+  | "hardware";
 
 interface Props {
+  initialSection?: SettingsSection;
+  onSectionChange?: (section: SettingsSection) => void;
   autostartEnabled: boolean;
   onToggleAutostart: () => void;
   hardwareProfile?: {
@@ -39,6 +54,11 @@ interface Props {
     logicalCores?: number;
     optimalThreads?: number;
   } | null;
+  models: ModelInfo[];
+  downloadProgressMap: Record<string, number>;
+  onDownloadModel: (modelId: WhisperModelId) => void;
+  onDeleteModel: (modelId: WhisperModelId) => void;
+  onSetActiveModel: (modelId: WhisperModelId) => void;
   onOpenUpdateModal?: () => void;
 }
 
@@ -70,7 +90,7 @@ function ToggleSwitch({ checked, onChange, label }: SwitchProps) {
 }
 
 /**
- * Isolated microphone live check mounted only while the user runs a test,
+ * Isolated microphone live check mounted only while testing,
  * ensuring zero idle AudioContext usage inside Settings.
  */
 function ActiveMicTester({ onStop }: { onStop: () => void }) {
@@ -160,10 +180,27 @@ function ActiveMicTester({ onStop }: { onStop: () => void }) {
   );
 }
 
+const TRANSLATION_TIERS: Array<{
+  id: WhisperModelId;
+  tierLabel: string;
+  summary: string;
+}> = [
+  { id: "base", tierLabel: "Fast", summary: "Quick everyday translation (~140 MB)" },
+  { id: "small", tierLabel: "Balanced", summary: "Better phrasing in noisy rooms (~460 MB)" },
+  { id: "medium", tierLabel: "Accurate", summary: "Highest clarity for complex speech (~1.5 GB)" },
+];
+
 export default function SettingsView({
+  initialSection = "speech",
+  onSectionChange,
   autostartEnabled,
   onToggleAutostart,
   hardwareProfile,
+  models,
+  downloadProgressMap,
+  onDownloadModel,
+  onDeleteModel,
+  onSetActiveModel,
   onOpenUpdateModal,
 }: Props) {
   const {
@@ -179,8 +216,12 @@ export default function SettingsView({
     enrollmentInfo,
     voiceActionsEnabled,
     translateToEnglish,
+    autoSubmitDelayMs,
+    autoPasteEnabled,
     setVoiceActionsEnabled,
     setTranslateToEnglish,
+    setAutoSubmitDelayMs,
+    setAutoPasteEnabled,
     setWakeWordEnabled,
     setWakeWordPhrase,
     setWakeWordSensitivity,
@@ -188,13 +229,18 @@ export default function SettingsView({
     resetEnrollment,
   } = useSettingsStore();
 
-  const [activeSection, setActiveSection] = useState<SettingsSection>("speech");
+  const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
   const [isTestingMic, setIsTestingMic] = useState(false);
   const [isCalibrateOpen, setIsCalibrateOpen] = useState(false);
+  const [showAdvancedModels, setShowAdvancedModels] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<
     "idle" | "checking" | "up-to-date" | "available" | "error"
   >("idle");
   const [availableVersion, setAvailableVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveSection(initialSection);
+  }, [initialSection]);
 
   useEffect(() => {
     refreshDevices();
@@ -206,6 +252,11 @@ export default function SettingsView({
       setIsTestingMic(false);
     }
   }, [activeSection, isTestingMic]);
+
+  function selectSection(section: SettingsSection) {
+    setActiveSection(section);
+    onSectionChange?.(section);
+  }
 
   const handleCheckForUpdates = async () => {
     if (updateStatus === "checking") return;
@@ -240,6 +291,15 @@ export default function SettingsView({
   const coreCount = hardwareProfile?.logicalCores || threadCount;
   const shortcut = getShortcutDisplay();
 
+  const installedStorageMb = models
+    .filter((m) => m.installed)
+    .reduce((sum, m) => sum + m.sizeMb, 0);
+
+  const moonshineModel = models.find((m) => m.id === "moonshine-small-streaming");
+  const activeMultilingualModel =
+    models.find((m) => m.active && m.languages === "multilingual" && m.installed) ||
+    models.find((m) => m.languages === "multilingual" && m.installed);
+
   const sections: Array<{
     id: SettingsSection;
     label: string;
@@ -254,6 +314,7 @@ export default function SettingsView({
       icon: Radio,
       badge: wakeWordEnabled ? "listening" : undefined,
     },
+    { id: "engines", label: "Engines & Storage", icon: HardDrive },
     { id: "system", label: "System & Shortcut", icon: Sliders },
     {
       id: "hardware",
@@ -265,6 +326,14 @@ export default function SettingsView({
 
   const isPhraseEnrolled =
     wakeWordPhrase === "hey_flow" ? enrollmentInfo.hasHeyFlow : enrollmentInfo.hasHeyVoiceflow;
+
+  const pauseSecondsLabel = (autoSubmitDelayMs / 1000).toFixed(1);
+  const pauseSpeedHint =
+    autoSubmitDelayMs <= 1500
+      ? "Snappy"
+      : autoSubmitDelayMs >= 2800
+      ? "Patient"
+      : "Balanced";
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 md:flex-row md:gap-10 select-none pb-8">
@@ -284,7 +353,7 @@ export default function SettingsView({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveSection(item.id)}
+                  onClick={() => selectSection(item.id)}
                   className={`flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
                     isActive
                       ? "bg-white/[0.08] text-white font-semibold"
@@ -297,7 +366,12 @@ export default function SettingsView({
                   </span>
 
                   {item.badge === "listening" && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" title="Active listener" />
+                    <span
+                      className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-medium text-emerald-400"
+                      title="Wake word is actively listening"
+                    >
+                      On
+                    </span>
                   )}
                   {item.badge === "update" && (
                     <span className="h-1.5 w-1.5 rounded-full bg-[#FF5722]" title="Update ready" />
@@ -308,31 +382,33 @@ export default function SettingsView({
           </nav>
         </div>
 
-        {/* Quiet Version & Status Footer */}
+        {/* Quiet Version & Storage Summary */}
         <div className="hidden md:flex flex-col gap-1 border-t border-white/[0.06] px-3 pt-4 mt-8 text-[11px] text-slate-500">
           <span className="font-mono text-slate-400">VoiceFlow v0.3.1</span>
-          <span>100% offline speech engine</span>
+          <span>
+            {installedStorageMb >= 1000
+              ? `${(installedStorageMb / 1000).toFixed(1)} GB models on disk`
+              : `${installedStorageMb} MB models on disk`}
+          </span>
         </div>
       </aside>
 
       {/* Right Focused Content Workspace */}
-      <div className="flex-1 min-w-0 max-w-2xl">
+      <div className="flex-1 min-w-0 max-w-3xl">
         {activeSection === "speech" && (
           <div className="flex flex-col gap-6">
             <div className="border-b border-white/[0.08] pb-4">
               <h2 className="text-lg font-semibold tracking-tight text-white">Speech & Engine</h2>
               <p className="mt-1 text-xs text-slate-400">
-                Choose how VoiceFlow transcribes English or translates regional languages into English.
+                Choose how VoiceFlow transcribes English, translates regional speech, and pastes output.
               </p>
             </div>
 
-            {/* Dual-Engine Selector (Visual Focal Point) */}
+            {/* Dual-Engine Selector */}
             <div className="flex flex-col gap-3">
               <div className="flex items-baseline justify-between">
                 <span className="text-sm font-medium text-white">Dictation mode</span>
-                <span className="text-[11px] text-slate-400">
-                  Syncs instantly with the overlay pill
-                </span>
+                <span className="text-[11px] text-slate-400">Syncs instantly with overlay</span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -362,7 +438,7 @@ export default function SettingsView({
                   <div>
                     <div className="text-sm font-semibold text-white">Direct English</div>
                     <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                      Streams words in real time with Moonshine v2 for fast English typing.
+                      Streams words in real time with Moonshine v2 for instant English typing.
                     </p>
                   </div>
                 </button>
@@ -393,41 +469,104 @@ export default function SettingsView({
                   <div>
                     <div className="text-sm font-semibold text-white">Translate to English</div>
                     <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                      Speak Hindi, Telugu, Tamil, Marathi, or Spanish — Whisper detects it and outputs clean English.
+                      Speak Hindi, Telugu, Tamil, Marathi, or Spanish — automatically outputs fluent English.
                     </p>
                   </div>
                 </button>
               </div>
             </div>
 
-            <div className="h-px bg-white/[0.06]" />
+            {/* Cohesive Behavior Control Group */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#181818] divide-y divide-white/[0.06]">
+              {/* Auto-Submit Pause Delay */}
+              <div className="flex flex-col gap-3 p-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <Timer className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
+                    <div>
+                      <div className="text-sm font-medium text-white">Auto-submit pause delay</div>
+                      <p className="mt-0.5 text-xs text-slate-400">
+                        How long VoiceFlow waits after you stop speaking before finalizing your text.
+                      </p>
+                    </div>
+                  </div>
+                  <span className="font-mono text-xs text-slate-200 tabular-nums shrink-0">
+                    {pauseSecondsLabel}s ({pauseSpeedHint})
+                  </span>
+                </div>
 
-            {/* Smart Voice Actions */}
-            <div className="flex flex-col gap-3">
-              <div className="flex items-start justify-between gap-4">
+                <div className="pl-7 flex flex-col gap-1.5">
+                  <input
+                    type="range"
+                    min="1000"
+                    max="3500"
+                    step="200"
+                    value={autoSubmitDelayMs}
+                    onChange={(e) => setAutoSubmitDelayMs(Number(e.target.value))}
+                    className="w-full h-1.5 bg-white/[0.12] rounded-lg appearance-none cursor-pointer accent-[#FF5722]"
+                    aria-label="Auto-submit pause delay"
+                  />
+                  <div className="flex justify-between text-[11px] text-slate-500">
+                    <span>1.0s (Fast submit)</span>
+                    <span>2.2s (Default)</span>
+                    <span>3.5s (Long thinking pauses)</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Auto-Paste Output Behavior */}
+              <div className="flex items-start justify-between gap-4 p-4">
                 <div className="flex items-start gap-3">
-                  <Compass className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
+                  <ClipboardCopy className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
                   <div>
-                    <div className="text-sm font-medium text-white">Smart Voice Actions</div>
-                    <p className="mt-0.5 text-xs text-slate-400 leading-relaxed">
-                      Run commands directly instead of pasting text when starting with open, launch, or search.
+                    <div className="text-sm font-medium text-white">Auto-paste at cursor</div>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      {autoPasteEnabled
+                        ? "Automatically types finished dictation into your active app. Turn off to only copy to clipboard."
+                        : "Copy-only mode: transcripts copy to your clipboard and save to History without pasting."}
                     </p>
                   </div>
                 </div>
                 <ToggleSwitch
-                  checked={voiceActionsEnabled}
-                  onChange={() => setVoiceActionsEnabled(!voiceActionsEnabled)}
-                  label="Toggle Smart Voice Actions"
+                  checked={autoPasteEnabled}
+                  onChange={() => setAutoPasteEnabled(!autoPasteEnabled)}
+                  label="Toggle auto-paste at cursor"
                 />
               </div>
 
-              {voiceActionsEnabled && (
-                <div className="ml-7 rounded-lg border border-white/[0.06] bg-[#141414] px-3.5 py-2.5 text-xs text-slate-400">
-                  Examples: <span className="text-slate-200">&ldquo;Open VS Code&rdquo;</span>,{" "}
-                  <span className="text-slate-200">&ldquo;Open github dot com&rdquo;</span>,{" "}
-                  <span className="text-slate-200">&ldquo;Search YouTube for lo-fi beats&rdquo;</span>
+              {/* Smart Voice Actions */}
+              <div className="flex flex-col gap-3 p-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <Compass className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
+                    <div>
+                      <div className="text-sm font-medium text-white">Smart Voice Actions</div>
+                      <p className="mt-0.5 text-xs text-slate-400">
+                        Run commands directly instead of pasting text when starting with open, launch, or search.
+                      </p>
+                    </div>
+                  </div>
+                  <ToggleSwitch
+                    checked={voiceActionsEnabled}
+                    onChange={() => setVoiceActionsEnabled(!voiceActionsEnabled)}
+                    label="Toggle Smart Voice Actions"
+                  />
                 </div>
-              )}
+
+                {voiceActionsEnabled && (
+                  <div className="pl-7 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    <span className="text-slate-500 mr-1">Try saying:</span>
+                    {["Open VS Code", "Open github dot com", "Search YouTube for lo-fi"].map((sample) => (
+                      <span
+                        key={sample}
+                        className="rounded-md border border-white/[0.08] bg-[#141414] px-2 py-0.5 text-slate-300"
+                      >
+                        &ldquo;{sample}&rdquo;
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -690,6 +829,227 @@ export default function SettingsView({
           </div>
         )}
 
+        {activeSection === "engines" && (
+          <div className="flex flex-col gap-6">
+            <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+              <div>
+                <h2 className="text-lg font-semibold tracking-tight text-white">Engines & Storage</h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  VoiceFlow automatically picks the right engine per mode. Manage downloaded weights here.
+                </p>
+              </div>
+              <span className="rounded-lg border border-white/[0.08] bg-[#141414] px-3 py-1.5 font-mono text-xs text-slate-300 shrink-0">
+                {installedStorageMb >= 1000
+                  ? `${(installedStorageMb / 1000).toFixed(1)} GB used`
+                  : `${installedStorageMb} MB used`}
+              </span>
+            </div>
+
+            {/* Primary English Streaming Engine */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#181818] p-4 flex items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FF5722]/15 text-[#FF5722] border border-[#FF5722]/25">
+                  <Zap className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-white">English Engine — Moonshine v2</span>
+                    <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                      EN Mode
+                    </span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Real-time streaming model for English dictation (135 MB).
+                  </p>
+                </div>
+              </div>
+
+              {moonshineModel?.installed ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-400 shrink-0">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  Ready
+                </span>
+              ) : (
+                <span className="text-xs text-slate-400 shrink-0">Falls back to Whisper</span>
+              )}
+            </div>
+
+            {/* Translation Quality Tiers (Whisper Multilingual) */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm font-medium text-white">Translation engine quality (TR→EN)</span>
+                <span className="text-[11px] text-slate-400">
+                  Active:{" "}
+                  <span className="text-slate-200 font-medium">
+                    {activeMultilingualModel?.name || "Base"}
+                  </span>
+                </span>
+              </div>
+
+              <div className="rounded-xl border border-white/[0.08] bg-[#181818] divide-y divide-white/[0.06]">
+                {TRANSLATION_TIERS.map((tier) => {
+                  const model = models.find((m) => m.id === tier.id);
+                  const progress = downloadProgressMap[tier.id];
+                  const isDownloading = typeof progress === "number";
+                  const isSelected = activeMultilingualModel?.id === tier.id;
+
+                  return (
+                    <div
+                      key={tier.id}
+                      className="flex items-center justify-between gap-4 px-4 py-3.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium text-white">
+                            {tier.tierLabel} ({model?.name || tier.id})
+                          </span>
+                          {isSelected && (
+                            <span className="rounded bg-[#FF5722]/15 border border-[#FF5722]/30 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#FF7A50]">
+                              Selected
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-400">{tier.summary}</p>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isDownloading ? (
+                          <div className="flex items-center gap-2 w-28">
+                            <div className="h-1.5 flex-1 rounded-full bg-white/[0.08] overflow-hidden">
+                              <div
+                                className="h-full bg-[#FF5722] transition-all duration-150"
+                                style={{ width: `${progress}%` }}
+                              />
+                            </div>
+                            <span className="font-mono text-[11px] text-[#FF7A50] tabular-nums">
+                              {progress}%
+                            </span>
+                          </div>
+                        ) : model?.installed ? (
+                          <>
+                            {!isSelected && (
+                              <button
+                                type="button"
+                                onClick={() => onSetActiveModel(tier.id)}
+                                className="rounded-lg border border-white/[0.1] bg-[#141414] hover:bg-white/[0.08] px-3 py-1 text-xs font-medium text-slate-200 transition cursor-pointer"
+                              >
+                                Use
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onDeleteModel(tier.id)}
+                              className="rounded-lg p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-400 transition cursor-pointer"
+                              title={`Remove ${model.name} weights`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => onDownloadModel(tier.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF5722]/35 bg-[#FF5722]/15 hover:bg-[#FF5722] px-3 py-1 text-xs font-medium text-[#FF7A50] hover:text-white transition cursor-pointer"
+                          >
+                            <Download className="h-3 w-3" />
+                            <span>Install</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Collapsible Power-User Catalog */}
+            <div className="flex flex-col gap-3">
+              <button
+                type="button"
+                onClick={() => setShowAdvancedModels(!showAdvancedModels)}
+                className="flex items-center justify-between rounded-xl border border-white/[0.08] bg-[#141414] px-4 py-2.5 text-xs font-medium text-slate-300 hover:text-white transition cursor-pointer"
+              >
+                <span>Advanced: manage all Whisper weights ({models.length} total)</span>
+                <ChevronDown
+                  className={`h-4 w-4 text-slate-400 transition-transform ${
+                    showAdvancedModels ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              {showAdvancedModels && (
+                <div className="rounded-xl border border-white/[0.08] bg-[#181818] divide-y divide-white/[0.05] overflow-hidden">
+                  {models
+                    .filter((m) => m.id !== "moonshine-small-streaming")
+                    .map((model) => {
+                      const progress = downloadProgressMap[model.id];
+                      const isDownloading = typeof progress === "number";
+
+                      return (
+                        <div
+                          key={model.id}
+                          className="flex items-center justify-between gap-4 px-4 py-2.5 text-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="font-medium text-slate-200 truncate">{model.name}</span>
+                            <span className="font-mono text-[11px] text-slate-500">
+                              {model.sizeMb >= 1000
+                                ? `${(model.sizeMb / 1000).toFixed(1)} GB`
+                                : `${model.sizeMb} MB`}
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              {model.languages === "english-only" ? "English" : "Multilingual"}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isDownloading ? (
+                              <span className="font-mono text-[11px] text-[#FF7A50] tabular-nums">
+                                {progress}%
+                              </span>
+                            ) : model.installed ? (
+                              <>
+                                {model.active ? (
+                                  <span className="text-[11px] font-medium text-emerald-400">
+                                    Active
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => onSetActiveModel(model.id)}
+                                    className="rounded border border-white/[0.1] bg-[#141414] px-2.5 py-0.5 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+                                  >
+                                    Use
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteModel(model.id)}
+                                  className="rounded p-1 text-slate-500 hover:bg-red-500/10 hover:text-red-400 cursor-pointer"
+                                  title="Delete weights"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onDownloadModel(model.id)}
+                                className="rounded border border-white/[0.1] bg-[#141414] px-2.5 py-0.5 text-[11px] text-slate-300 hover:text-white cursor-pointer"
+                              >
+                                Install
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         {activeSection === "system" && (
           <div className="flex flex-col gap-6">
             <div className="border-b border-white/[0.08] pb-4">
@@ -745,7 +1105,7 @@ export default function SettingsView({
 
             <div className="h-px bg-white/[0.06]" />
 
-            {/* Global Hotkey Card */}
+            {/* Global Hotkey */}
             <div className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
@@ -763,7 +1123,7 @@ export default function SettingsView({
                   <kbd className="vf-keycap">{shortcut.key}</kbd>
                 </div>
               </div>
-              <p className="ml-7 text-xs text-slate-400 leading-relaxed">{shortcut.description}</p>
+              <p className="pl-7 text-xs text-slate-400 leading-relaxed">{shortcut.description}</p>
             </div>
           </div>
         )}

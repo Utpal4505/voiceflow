@@ -44,6 +44,10 @@ export class ModelsService implements OnModuleInit {
 
   getMultilingualModelId(): WhisperModelId {
     const installed = this.getModels().filter((m) => m.installed && m.languages === 'multilingual');
+    const activeMatch = installed.find((m) => m.id === this.activeModelId);
+    if (activeMatch) {
+      return activeMatch.id;
+    }
     if (installed.length > 0) {
       return installed[0].id;
     }

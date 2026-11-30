@@ -1,15 +1,26 @@
-# Automated MSIX Packaging Script for VoiceFlow (Microsoft Store)
+﻿# Automated MSIX Packaging Script for VoiceFlow (Microsoft Store)
 param (
-    [string]$Version = "0.2.4.0"
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
 $rootDir = (Get-Item -Path $PSScriptRoot).Parent.FullName
+
+if (-not $Version) {
+    $pkg = Get-Content (Join-Path $rootDir "package.json") -Raw | ConvertFrom-Json
+    $Version = "$($pkg.version).0"
+}
+
 $stagingDir = Join-Path $rootDir "release\msix-staging"
-$outputFile = Join-Path $rootDir "release\VoiceFlow_$($Version)_x64.msix"
+$outputFile = Join-Path $rootDir "release\Utpall_VoiceFlow_$($Version)_x64.msix"
 $makeAppx = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\makeappx.exe"
 
-Write-Host "`n🚀 [VoiceFlow] Packaging MSIX for Microsoft Store..." -ForegroundColor Cyan
+$exePath = Join-Path $rootDir "apps\desktop\src-tauri\target\release\VoiceFlow.exe"
+if (-not (Test-Path $exePath)) {
+    throw "VoiceFlow.exe not found at $exePath. Run 'pnpm release' first to build release binaries and resources."
+}
+
+Write-Host "`n🚀 [VoiceFlow] Packaging MSIX v$Version for Microsoft Store..." -ForegroundColor Cyan
 
 # 1. Prepare clean staging directories
 if (Test-Path $stagingDir) { Remove-Item -Recurse -Force $stagingDir }
@@ -18,7 +29,7 @@ New-Item -ItemType Directory -Force -Path "$stagingDir\resources" | Out-Null
 
 # 2. Copy binaries and assets
 Write-Host "📦 Copying binaries, runtime resources, and Store assets..."
-Copy-Item (Join-Path $rootDir "apps\desktop\src-tauri\target\release\desktop.exe") "$stagingDir\VoiceFlow.exe" -Force
+Copy-Item $exePath "$stagingDir\VoiceFlow.exe" -Force
 Copy-Item (Join-Path $rootDir "apps\desktop\src-tauri\target\release\resources\*") "$stagingDir\resources\" -Recurse -Force
 Copy-Item (Join-Path $rootDir "apps\desktop\src-tauri\icons\*.png") "$stagingDir\Assets\" -Force
 
@@ -33,7 +44,7 @@ $manifest = @"
             Version="$Version"
             ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>VoiceFlow Desktop</DisplayName>
+    <DisplayName>Utpall VoiceFlow</DisplayName>
     <PublisherDisplayName>Utpall</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -48,7 +59,7 @@ $manifest = @"
   </Capabilities>
   <Applications>
     <Application Id="App" Executable="VoiceFlow.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="VoiceFlow Desktop"
+      <uap:VisualElements DisplayName="Utpall VoiceFlow"
                           Description="Private, offline AI voice dictation for Windows."
                           BackgroundColor="transparent"
                           Square150x150Logo="Assets\Square150x150Logo.png"

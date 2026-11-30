@@ -66,6 +66,7 @@ Ready to run VoiceFlow immediately? Grab the latest release for your platform:
 | :--- | :--- | :--- | :--- |
 | **[VoiceFlow for Mac (Apple Silicon)](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow.dmg)** | `.dmg` | macOS (M1/M2/M3/M4) | **Recommended for Mac.** Hardware Metal GPU acceleration. |
 | **[VoiceFlow Installer](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow-Setup.exe)** | `.exe` (NSIS) | Windows 10/11 | **Recommended for Windows.** Installer with auto-updater. |
+| **[VoiceFlow (Microsoft Store)](https://apps.microsoft.com/detail/9PGG99RDFKM7)** | Store (`9PGG99RDFKM7`) | Windows 10/11 | Official signed Microsoft Store listing ([open in Store app](ms-windows-store://pdp/?productid=9PGG99RDFKM7)). |
 | **[VoiceFlow Portable](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow_0.4.0_x64-setup.zip)** | `.zip` | Windows 10/11 | Portable archive. Extract and run anywhere without admin rights. |
 
 > [!NOTE]

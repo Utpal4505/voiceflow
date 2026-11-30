@@ -80,20 +80,21 @@ const softwareApplicationSchema = {
     priceCurrency: "USD",
   },
   description:
-    "100% Offline AI Voice Typing for Windows & Mac. Press Ctrl + Space anywhere to dictate instantly with local CPU-accelerated OpenAI Whisper. Zero audio leaves your computer.",
-  softwareVersion: "0.1.0",
+    "100% Offline AI Voice Typing for Windows & Mac. Press your custom global shortcut anywhere to dictate instantly with local Moonshine v2 streaming and OpenAI Whisper translation. Zero audio leaves your computer.",
+  softwareVersion: "0.4.0",
   fileSize: "25MB - 35MB",
   downloadUrl:
     "https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow-Setup.exe",
+  installUrl: "https://apps.microsoft.com/detail/9PGG99RDFKM7",
   featureList: [
     "100% offline speech recognition",
-    "On-device CPU AVX2 acceleration with OpenAI Whisper",
-    "Global keyboard simulation (Ctrl + Space)",
+    "Dual-engine routing with Moonshine v2 streaming and OpenAI Whisper",
+    "Customizable global shortcut and push-to-talk",
     "Cross-platform support for Windows and macOS",
     "Zero cloud telemetry and volatile RAM audio processing",
     "Stealth HUD with window focus preservation",
     "Local encrypted SQLite history vault",
-    "Custom vocabulary and technical dictionary manager",
+    "Smart Voice Actions for instant app and web launching",
   ],
   screenshot: "https://voiceflow.app/og-image.png",
   author: {

@@ -13,9 +13,12 @@ import {
   Keyboard,
   ExternalLink,
   RefreshCw,
+  Globe,
+  Zap,
 } from "lucide-react";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ModelInfo } from "@voiceflow/contracts";
 import { trackMicrophoneSettingsOpened } from "../../lib/telemetry";
 import WaveformBars from "../overlay/WaveformBars";
 import { useHistoryStore, HistoryItem } from "../../stores/historyStore";
@@ -31,7 +34,9 @@ interface Props {
   error: string | null;
   onToggleDictation: () => void;
   hardwareProfile: any;
-  activeModelName?: string;
+  activeModel?: ModelInfo;
+  translateToEnglish: boolean;
+  onToggleTranslate: (enabled: boolean) => void;
   onNavigateHistory?: () => void;
   onNavigateModels?: () => void;
   liveText?: string;
@@ -48,7 +53,9 @@ export default function AudioStudio({
   isSilent,
   error,
   onToggleDictation,
-  activeModelName,
+  activeModel,
+  translateToEnglish,
+  onToggleTranslate,
   onNavigateHistory,
   onNavigateModels,
   liveText = "",
@@ -116,7 +123,9 @@ export default function AudioStudio({
                 {isRecording
                   ? "Dictation in Progress..."
                   : sessionState === "processing"
-                  ? "Transcribing with Whisper..."
+                  ? translateToEnglish
+                    ? "Translating to English..."
+                    : "Transcribing..."
                   : "Voice Dictation Pad"}
               </span>
               <span className="rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] text-slate-400">
@@ -125,6 +134,35 @@ export default function AudioStudio({
             </div>
 
             <div className="flex items-center gap-2">
+              {/* Dual-Engine Mode Toggle */}
+              <div className="inline-flex items-center rounded-lg border border-white/[0.08] bg-[#141414] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => onToggleTranslate(false)}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[10px] font-semibold transition cursor-pointer ${
+                    !translateToEnglish
+                      ? "bg-[#FF5722]/20 text-[#FF7A50] border border-[#FF5722]/40"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                  title="Direct English dictation via Moonshine v2 Streaming"
+                >
+                  <Zap className="h-2.5 w-2.5" />
+                  <span>EN</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onToggleTranslate(true)}
+                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[10px] font-semibold transition cursor-pointer ${
+                    translateToEnglish
+                      ? "bg-[#FF5722]/20 text-[#FF7A50] border border-[#FF5722]/40"
+                      : "text-slate-400 hover:text-slate-200 border border-transparent"
+                  }`}
+                  title="Speak Hindi, Telugu, Tamil, etc. → Translates directly to English via Whisper"
+                >
+                  <Globe className="h-2.5 w-2.5" />
+                  <span>TR→EN</span>
+                </button>
+              </div>
               {liveText && (
                 <>
                   <button
@@ -438,18 +476,20 @@ export default function AudioStudio({
                 )
               ) : (
                 <span className="text-slate-500">
-                  Ready. Voice input converts into text via local Whisper engine.
+                  {translateToEnglish
+                    ? "Ready. Speak in any language to translate locally into English."
+                    : "Ready. Speak in English for real-time local streaming dictation."}
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* Active Whisper Model Card (Coral Theme) */}
+        {/* Active Dual-Engine Route Card */}
         <div
           onClick={onNavigateModels}
           className="surface-card surface-card-hover rounded-2xl p-5 flex items-center justify-between cursor-pointer transition"
-          title="Click to view all models"
+          title="Click to manage downloaded speech models"
         >
           <div className="flex items-center gap-3.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF5722]/15 text-[#FF5722] border border-[#FF5722]/25 shadow-sm shadow-[#FF5722]/20">
@@ -457,13 +497,19 @@ export default function AudioStudio({
             </div>
             <div className="flex flex-col">
               <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400">
-                Active Neural Model
+                {translateToEnglish ? "Translation Engine" : "English Streaming Engine"}
               </span>
               <span className="text-sm font-semibold text-white">
-                {activeModelName || "Base (English)"}
+                {translateToEnglish
+                  ? activeModel && activeModel.languages === "multilingual"
+                    ? `Whisper ${activeModel.name}`
+                    : "Whisper Base (Multilingual)"
+                  : "Moonshine v2 Small"}
               </span>
               <span className="text-[11px] text-slate-500">
-                140 MB · Instant inference (~120ms)
+                {translateToEnglish
+                  ? "Auto-detect any language → English translation"
+                  : "135 MB · Real-time word-by-word streaming"}
               </span>
             </div>
           </div>

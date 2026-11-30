@@ -1,0 +1,891 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { check } from "@tauri-apps/plugin-updater";
+import {
+  Activity,
+  AlertCircle,
+  CheckCircle2,
+  Compass,
+  Cpu,
+  ExternalLink,
+  Globe,
+  Keyboard,
+  Languages,
+  Mic,
+  Power,
+  Radio,
+  RefreshCw,
+  Sliders,
+  Sparkles,
+  Square,
+  Zap,
+} from "lucide-react";
+import { useAudio } from "../../hooks/useAudio";
+import { trackMicrophoneSettingsOpened, trackSettingsChanged } from "../../lib/telemetry";
+import { useSettingsStore, WakeWordPhrase } from "../../stores/settingsStore";
+import { getShortcutDisplay, isMac } from "../../utils/platform";
+import VoiceCalibrationModal from "./VoiceCalibrationModal";
+
+type SettingsSection = "speech" | "audio" | "wake-word" | "system" | "hardware";
+
+interface Props {
+  autostartEnabled: boolean;
+  onToggleAutostart: () => void;
+  hardwareProfile?: {
+    cpuModel?: string;
+    engineTier?: string;
+    gpuName?: string;
+    statusLabel?: string;
+    logicalCores?: number;
+    optimalThreads?: number;
+  } | null;
+  onOpenUpdateModal?: () => void;
+}
+
+interface SwitchProps {
+  checked: boolean;
+  onChange: () => void;
+  label: string;
+}
+
+function ToggleSwitch({ checked, onChange, label }: SwitchProps) {
+  return (
+    <button
+      type="button"
+      onClick={onChange}
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF5722] ${
+        checked ? "bg-[#FF5722] shadow-[0_0_10px_rgba(255,87,34,0.45)]" : "bg-white/[0.14]"
+      }`}
+    >
+      <span
+        className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform duration-150 ${
+          checked ? "translate-x-4.5" : "translate-x-1"
+        }`}
+      />
+    </button>
+  );
+}
+
+/**
+ * Isolated microphone live check mounted only while the user runs a test,
+ * ensuring zero idle AudioContext usage inside Settings.
+ */
+function ActiveMicTester({ onStop }: { onStop: () => void }) {
+  const { isRecording, volume, isSilent, error, startRecording, stopRecording } = useAudio();
+
+  useEffect(() => {
+    startRecording().catch(() => {});
+    return () => {
+      stopRecording();
+    };
+  }, [startRecording, stopRecording]);
+
+  const segments = 20;
+  const litCount = Math.round(volume * segments);
+  const volumePercent = Math.round(volume * 100);
+
+  return (
+    <div className="rounded-xl border border-white/[0.08] bg-[#141414] p-4 flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span
+            className={`h-2 w-2 rounded-full ${
+              error ? "bg-red-400" : isRecording ? "bg-[#FF5722] animate-pulse" : "bg-slate-500"
+            }`}
+          />
+          <span className="text-xs font-medium text-white">
+            {error
+              ? "Microphone unavailable"
+              : isRecording
+              ? "Listening — speak a few words"
+              : "Initializing microphone…"}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={onStop}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.05] hover:bg-white/[0.1] px-2.5 py-1 text-xs font-medium text-slate-200 transition cursor-pointer"
+        >
+          <Square className="h-3 w-3 fill-current text-[#FF5722]" />
+          <span>Stop test</span>
+        </button>
+      </div>
+
+      {error ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-red-300">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => {
+              trackMicrophoneSettingsOpened({ source: "main_window" });
+              invoke("open_microphone_settings").catch(() => {});
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3 py-1.5 text-xs font-medium text-white transition cursor-pointer"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>Open system settings</span>
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="flex h-3 w-full gap-1 rounded-md bg-[#0E1015] p-1 border border-white/[0.05]">
+            {Array.from({ length: segments }).map((_, i) => {
+              const isLit = isRecording && i < litCount;
+              const tone = !isLit
+                ? "bg-white/[0.05]"
+                : i >= 17
+                ? "bg-red-400"
+                : i >= 13
+                ? "bg-amber-400"
+                : "bg-[#10B981]";
+              return <div key={i} className={`flex-1 rounded-[1px] transition-colors duration-75 ${tone}`} />;
+            })}
+          </div>
+
+          <div className="flex items-center justify-between text-[11px]">
+            <span className={isSilent ? "text-amber-400" : "text-emerald-400"}>
+              {isSilent
+                ? "No sound detected — check your physical mute key or selected input"
+                : "Clear audio signal detected"}
+            </span>
+            <span className="font-mono text-slate-400 tabular-nums">{volumePercent}%</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+export default function SettingsView({
+  autostartEnabled,
+  onToggleAutostart,
+  hardwareProfile,
+  onOpenUpdateModal,
+}: Props) {
+  const {
+    telemetryEnabled,
+    setTelemetryEnabled,
+    selectedDeviceId,
+    setSelectedDeviceId,
+    availableDevices,
+    refreshDevices,
+    wakeWordEnabled,
+    wakeWordPhrase,
+    wakeWordSensitivity,
+    enrollmentInfo,
+    voiceActionsEnabled,
+    translateToEnglish,
+    setVoiceActionsEnabled,
+    setTranslateToEnglish,
+    setWakeWordEnabled,
+    setWakeWordPhrase,
+    setWakeWordSensitivity,
+    refreshEnrollment,
+    resetEnrollment,
+  } = useSettingsStore();
+
+  const [activeSection, setActiveSection] = useState<SettingsSection>("speech");
+  const [isTestingMic, setIsTestingMic] = useState(false);
+  const [isCalibrateOpen, setIsCalibrateOpen] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<
+    "idle" | "checking" | "up-to-date" | "available" | "error"
+  >("idle");
+  const [availableVersion, setAvailableVersion] = useState<string | null>(null);
+
+  useEffect(() => {
+    refreshDevices();
+    refreshEnrollment();
+  }, [refreshDevices, refreshEnrollment]);
+
+  useEffect(() => {
+    if (activeSection !== "audio" && isTestingMic) {
+      setIsTestingMic(false);
+    }
+  }, [activeSection, isTestingMic]);
+
+  const handleCheckForUpdates = async () => {
+    if (updateStatus === "checking") return;
+    setUpdateStatus("checking");
+
+    try {
+      const update = await check();
+      if (update?.available) {
+        setAvailableVersion(update.version || "New version");
+        setUpdateStatus("available");
+      } else {
+        setUpdateStatus("up-to-date");
+        setTimeout(() => setUpdateStatus("idle"), 3500);
+      }
+    } catch (err) {
+      console.warn("[Updater] Manual check error:", err);
+      setUpdateStatus("error");
+      setTimeout(() => setUpdateStatus("idle"), 3500);
+    }
+  };
+
+  const cpuName =
+    hardwareProfile?.cpuModel?.replace(/\(R\)|\(TM\)/gi, "").trim() || "12th Gen Intel Core i5";
+
+  const accelerationLabel = isMac()
+    ? "Apple Silicon Metal"
+    : hardwareProfile?.engineTier === "gpu-cuda"
+    ? `${hardwareProfile?.gpuName || "NVIDIA CUDA"}`
+    : "CPU AVX2 Vector";
+
+  const threadCount = hardwareProfile?.optimalThreads || 8;
+  const coreCount = hardwareProfile?.logicalCores || threadCount;
+  const shortcut = getShortcutDisplay();
+
+  const sections: Array<{
+    id: SettingsSection;
+    label: string;
+    icon: typeof Languages;
+    badge?: "listening" | "update";
+  }> = [
+    { id: "speech", label: "Speech & Engine", icon: Languages },
+    { id: "audio", label: "Audio & Mic", icon: Mic },
+    {
+      id: "wake-word",
+      label: "Wake Word",
+      icon: Radio,
+      badge: wakeWordEnabled ? "listening" : undefined,
+    },
+    { id: "system", label: "System & Shortcut", icon: Sliders },
+    {
+      id: "hardware",
+      label: "Hardware & Updates",
+      icon: Cpu,
+      badge: updateStatus === "available" ? "update" : undefined,
+    },
+  ];
+
+  const isPhraseEnrolled =
+    wakeWordPhrase === "hey_flow" ? enrollmentInfo.hasHeyFlow : enrollmentInfo.hasHeyVoiceflow;
+
+  return (
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 md:flex-row md:gap-10 select-none pb-8">
+      {/* Left Navigation Rail */}
+      <aside className="flex w-full shrink-0 flex-col justify-between md:w-56">
+        <div className="flex flex-col gap-1">
+          <div className="px-3 pb-2">
+            <h1 className="text-base font-semibold tracking-tight text-white">Settings</h1>
+            <p className="text-xs text-slate-400">Dictation, audio, and system setup</p>
+          </div>
+
+          <nav className="flex flex-row gap-1 overflow-x-auto md:flex-col" aria-label="Settings categories">
+            {sections.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveSection(item.id)}
+                  className={`flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
+                    isActive
+                      ? "bg-white/[0.08] text-white font-semibold"
+                      : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className={`h-4 w-4 ${isActive ? "text-[#FF5722]" : "text-slate-500"}`} />
+                    <span>{item.label}</span>
+                  </span>
+
+                  {item.badge === "listening" && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" title="Active listener" />
+                  )}
+                  {item.badge === "update" && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#FF5722]" title="Update ready" />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Quiet Version & Status Footer */}
+        <div className="hidden md:flex flex-col gap-1 border-t border-white/[0.06] px-3 pt-4 mt-8 text-[11px] text-slate-500">
+          <span className="font-mono text-slate-400">VoiceFlow v0.3.1</span>
+          <span>100% offline speech engine</span>
+        </div>
+      </aside>
+
+      {/* Right Focused Content Workspace */}
+      <div className="flex-1 min-w-0 max-w-2xl">
+        {activeSection === "speech" && (
+          <div className="flex flex-col gap-6">
+            <div className="border-b border-white/[0.08] pb-4">
+              <h2 className="text-lg font-semibold tracking-tight text-white">Speech & Engine</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Choose how VoiceFlow transcribes English or translates regional languages into English.
+              </p>
+            </div>
+
+            {/* Dual-Engine Selector (Visual Focal Point) */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-baseline justify-between">
+                <span className="text-sm font-medium text-white">Dictation mode</span>
+                <span className="text-[11px] text-slate-400">
+                  Syncs instantly with the overlay pill
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setTranslateToEnglish(false)}
+                  className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
+                    !translateToEnglish
+                      ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
+                      : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                      <Zap className="h-3 w-3 text-[#FF5722]" />
+                      EN
+                    </span>
+                    <span
+                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
+                        !translateToEnglish ? "border-[#FF5722]" : "border-white/25"
+                      }`}
+                    >
+                      {!translateToEnglish && <span className="h-2 w-2 rounded-full bg-[#FF5722]" />}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-sm font-semibold text-white">Direct English</div>
+                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                      Streams words in real time with Moonshine v2 for fast English typing.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTranslateToEnglish(true)}
+                  className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
+                    translateToEnglish
+                      ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
+                      : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
+                  }`}
+                >
+                  <div className="flex items-center justify-between w-full">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] font-semibold text-white">
+                      <Globe className="h-3 w-3 text-[#FF5722]" />
+                      TR→EN
+                    </span>
+                    <span
+                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
+                        translateToEnglish ? "border-[#FF5722]" : "border-white/25"
+                      }`}
+                    >
+                      {translateToEnglish && <span className="h-2 w-2 rounded-full bg-[#FF5722]" />}
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-sm font-semibold text-white">Translate to English</div>
+                    <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                      Speak Hindi, Telugu, Tamil, Marathi, or Spanish — Whisper detects it and outputs clean English.
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div className="h-px bg-white/[0.06]" />
+
+            {/* Smart Voice Actions */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <Compass className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
+                  <div>
+                    <div className="text-sm font-medium text-white">Smart Voice Actions</div>
+                    <p className="mt-0.5 text-xs text-slate-400 leading-relaxed">
+                      Run commands directly instead of pasting text when starting with open, launch, or search.
+                    </p>
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={voiceActionsEnabled}
+                  onChange={() => setVoiceActionsEnabled(!voiceActionsEnabled)}
+                  label="Toggle Smart Voice Actions"
+                />
+              </div>
+
+              {voiceActionsEnabled && (
+                <div className="ml-7 rounded-lg border border-white/[0.06] bg-[#141414] px-3.5 py-2.5 text-xs text-slate-400">
+                  Examples: <span className="text-slate-200">&ldquo;Open VS Code&rdquo;</span>,{" "}
+                  <span className="text-slate-200">&ldquo;Open github dot com&rdquo;</span>,{" "}
+                  <span className="text-slate-200">&ldquo;Search YouTube for lo-fi beats&rdquo;</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeSection === "audio" && (
+          <div className="flex flex-col gap-6">
+            <div className="border-b border-white/[0.08] pb-4">
+              <h2 className="text-lg font-semibold tracking-tight text-white">Audio & Microphone</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Select your input device and verify your voice signal reaches the engine cleanly.
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between">
+                <label htmlFor="settings-mic-select" className="text-sm font-medium text-white">
+                  Active microphone
+                </label>
+                <button
+                  type="button"
+                  onClick={() => refreshDevices()}
+                  className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition cursor-pointer"
+                >
+                  <RefreshCw className="h-3 w-3" />
+                  <span>Refresh devices</span>
+                </button>
+              </div>
+
+              <div className="relative">
+                <select
+                  id="settings-mic-select"
+                  value={selectedDeviceId}
+                  onChange={(e) => {
+                    setSelectedDeviceId(e.target.value);
+                    trackSettingsChanged("microphone_device", e.target.value);
+                  }}
+                  className="w-full appearance-none rounded-xl border border-white/[0.1] bg-[#141414] px-3.5 py-2.5 pr-9 text-xs text-slate-100 outline-none transition focus:border-[#FF5722] cursor-pointer"
+                >
+                  <option value="default">Default System Microphone</option>
+                  {availableDevices
+                    .filter((device) => device.deviceId !== "default")
+                    .map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>
+                        {device.label || `Microphone (${device.deviceId.slice(0, 8)})`}
+                      </option>
+                    ))}
+                </select>
+                <Sliders className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              </div>
+            </div>
+
+            <div className="h-px bg-white/[0.06]" />
+
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-medium text-white">Microphone check</div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Run a quick live level check to make sure your selected mic is unmuted.
+                  </p>
+                </div>
+
+                {!isTestingMic && (
+                  <button
+                    type="button"
+                    onClick={() => setIsTestingMic(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer active:scale-95 shrink-0"
+                  >
+                    <Mic className="h-3.5 w-3.5" />
+                    <span>Test microphone</span>
+                  </button>
+                )}
+              </div>
+
+              {isTestingMic && <ActiveMicTester onStop={() => setIsTestingMic(false)} />}
+            </div>
+
+            {!isMac() && (
+              <>
+                <div className="h-px bg-white/[0.06]" />
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <div className="text-sm font-medium text-white">Windows microphone permissions</div>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      If Windows blocks desktop apps from recording audio, enable access in system privacy settings.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      trackMicrophoneSettingsOpened({ source: "main_window" });
+                      invoke("open_microphone_settings").catch(() => {});
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181818] hover:bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 transition cursor-pointer shrink-0"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+                    <span>Open privacy settings</span>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {activeSection === "wake-word" && (
+          <div className="flex flex-col gap-6">
+            <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-lg font-semibold tracking-tight text-white">Wake Word</h2>
+                  <span className="rounded-md border border-white/[0.1] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                    Beta
+                  </span>
+                  {wakeWordEnabled && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      Listening offline
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-slate-400">
+                  Awaken VoiceFlow hands-free without touching the keyboard using offline acoustic matching.
+                </p>
+              </div>
+
+              <ToggleSwitch
+                checked={wakeWordEnabled}
+                onChange={() => setWakeWordEnabled(!wakeWordEnabled)}
+                label="Toggle hands-free wake word"
+              />
+            </div>
+
+            {wakeWordEnabled ? (
+              <div className="flex flex-col gap-6">
+                {/* Trigger Phrase */}
+                <div className="flex flex-col gap-2.5">
+                  <span className="text-sm font-medium text-white">Trigger phrase</span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: "hey_voiceflow" as WakeWordPhrase, label: "Hey VoiceFlow" },
+                      { id: "hey_flow" as WakeWordPhrase, label: "Hey Flow" },
+                      { id: "both" as WakeWordPhrase, label: "Both" },
+                    ].map((item) => {
+                      const selected = wakeWordPhrase === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setWakeWordPhrase(item.id)}
+                          className={`rounded-xl border py-2.5 px-3 text-xs font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
+                            selected
+                              ? "border-[#FF5722]/70 bg-[#FF5722]/15 text-white font-semibold"
+                              : "border-white/[0.08] bg-[#181818] text-slate-300 hover:border-white/[0.16] hover:text-white"
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="h-px bg-white/[0.06]" />
+
+                {/* Detection Sensitivity */}
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-medium text-white">Detection sensitivity</span>
+                    <span className="font-mono text-xs text-slate-300">
+                      {wakeWordSensitivity <= 0.35
+                        ? "Strict (quiet room)"
+                        : wakeWordSensitivity >= 0.7
+                        ? "Sensitive (distant mic)"
+                        : "Balanced"}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="0.9"
+                    step="0.05"
+                    value={wakeWordSensitivity}
+                    onChange={(e) => setWakeWordSensitivity(parseFloat(e.target.value))}
+                    className="w-full h-1.5 bg-white/[0.12] rounded-lg appearance-none cursor-pointer accent-[#FF5722]"
+                  />
+                  <div className="flex justify-between text-[11px] text-slate-500">
+                    <span>Fewer false triggers</span>
+                    <span>Easier pickup</span>
+                  </div>
+                </div>
+
+                <div className="h-px bg-white/[0.06]" />
+
+                {/* Voice Match Profile */}
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-sm font-medium text-white">Voice match profile</div>
+                      <p className="mt-0.5 text-xs text-slate-400">
+                        Calibrate 3 quick samples so the detector locks onto your voice.
+                      </p>
+                    </div>
+                    {isPhraseEnrolled ? (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Personalized
+                      </span>
+                    ) : (
+                      <span className="text-xs font-medium text-amber-400">Generic profile</span>
+                    )}
+                  </div>
+
+                  {isPhraseEnrolled ? (
+                    <div className="flex items-center justify-between rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-3.5">
+                      <div className="text-xs text-emerald-200">
+                        Voice enrolled and calibrated for faster, more accurate wake detection.
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 ml-4">
+                        <button
+                          type="button"
+                          onClick={() => setIsCalibrateOpen(true)}
+                          className="rounded-lg border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] px-3 py-1.5 text-xs font-medium text-white transition cursor-pointer"
+                        >
+                          Retrain
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => resetEnrollment(wakeWordPhrase)}
+                          className="rounded-lg bg-red-500/15 hover:bg-red-500/25 px-3 py-1.5 text-xs font-medium text-red-300 transition cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#FF5722]/30 bg-[#FF5722]/[0.08] p-4">
+                      <div className="flex items-start gap-2.5">
+                        <Sparkles className="h-4 w-4 text-[#FF5722] shrink-0 mt-0.5" />
+                        <div className="text-xs text-slate-200 leading-relaxed">
+                          Do 3 quick spoken samples so VoiceFlow learns your voice and cuts down false triggers.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsCalibrateOpen(true)}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer shrink-0 active:scale-95"
+                      >
+                        <Mic className="h-3.5 w-3.5" />
+                        <span>Train my voice</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-white/[0.06] bg-[#141414] p-4 text-xs text-slate-400">
+                Wake word listening is currently off. Turn it on above to choose a trigger phrase, tune sensitivity, or train your personal voice profile.
+              </div>
+            )}
+          </div>
+        )}
+
+        {activeSection === "system" && (
+          <div className="flex flex-col gap-6">
+            <div className="border-b border-white/[0.08] pb-4">
+              <h2 className="text-lg font-semibold tracking-tight text-white">System & Shortcut</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Manage startup behavior, privacy metrics, and your global voice typing hotkey.
+              </p>
+            </div>
+
+            {/* Start on Boot */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Power className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-sm font-medium text-white">
+                    {isMac() ? "Launch at Login" : "Start with Windows"}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Launch VoiceFlow minimized in the system tray when you sign in.
+                  </p>
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={autostartEnabled}
+                onChange={onToggleAutostart}
+                label="Toggle start on boot"
+              />
+            </div>
+
+            <div className="h-px bg-white/[0.06]" />
+
+            {/* Anonymous Telemetry */}
+            <div className="flex items-start justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Activity className="h-4 w-4 text-slate-400 mt-0.5 shrink-0" />
+                <div>
+                  <div className="text-sm font-medium text-white">Anonymous telemetry</div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Share anonymous latency and crash metrics. Audio and dictated text never leave your computer.
+                  </p>
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={telemetryEnabled}
+                onChange={() => {
+                  const updated = !telemetryEnabled;
+                  setTelemetryEnabled(updated);
+                  trackSettingsChanged("telemetry_enabled", updated);
+                }}
+                label="Toggle anonymous telemetry"
+              />
+            </div>
+
+            <div className="h-px bg-white/[0.06]" />
+
+            {/* Global Hotkey Card */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <Keyboard className="h-4 w-4 text-[#FF5722] shrink-0" />
+                  <div>
+                    <div className="text-sm font-medium text-white">Global dictation shortcut</div>
+                    <p className="mt-0.5 text-xs text-slate-400">
+                      Tap to toggle hands-free recording, or hold and release for push-to-talk.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <kbd className="vf-keycap">{shortcut.modKey}</kbd>
+                  <span className="text-xs text-slate-500 font-bold">+</span>
+                  <kbd className="vf-keycap">{shortcut.key}</kbd>
+                </div>
+              </div>
+              <p className="ml-7 text-xs text-slate-400 leading-relaxed">{shortcut.description}</p>
+            </div>
+          </div>
+        )}
+
+        {activeSection === "hardware" && (
+          <div className="flex flex-col gap-6">
+            <div className="border-b border-white/[0.08] pb-4">
+              <h2 className="text-lg font-semibold tracking-tight text-white">Hardware & Updates</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Detected local compute profile and application version management.
+              </p>
+            </div>
+
+            {/* Hardware Diagnostic Console */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#141414] overflow-hidden">
+              <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 text-xs">
+                <span className="flex items-center gap-2 text-slate-400">
+                  <Cpu className="h-3.5 w-3.5 text-slate-500" />
+                  Processor
+                </span>
+                <span className="font-mono text-slate-100 truncate max-w-[320px]" title={cpuName}>
+                  {cpuName}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 text-xs">
+                <span className="flex items-center gap-2 text-slate-400">
+                  <Zap className="h-3.5 w-3.5 text-[#FF5722]" />
+                  Acceleration
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  {accelerationLabel}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 text-xs">
+                <span className="flex items-center gap-2 text-slate-400">
+                  <Sliders className="h-3.5 w-3.5 text-slate-500" />
+                  Worker threads
+                </span>
+                <span className="font-mono text-slate-200 tabular-nums">
+                  {threadCount} threads ({coreCount} logical cores)
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between px-4 py-3 text-xs">
+                <span className="flex items-center gap-2 text-slate-400">
+                  <Languages className="h-3.5 w-3.5 text-slate-500" />
+                  Routing engines
+                </span>
+                <span className="font-mono text-slate-200">Moonshine v2 (EN) / Whisper (TR→EN)</span>
+              </div>
+            </div>
+
+            <div className="h-px bg-white/[0.06]" />
+
+            {/* Software Updates */}
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <div className="text-sm font-medium text-white">VoiceFlow Desktop</div>
+                <p className="mt-0.5 text-xs text-slate-400">
+                  Installed version <span className="font-mono text-slate-300">v0.3.1</span>
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                {updateStatus === "idle" && (
+                  <button
+                    type="button"
+                    onClick={handleCheckForUpdates}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181818] hover:bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-slate-200 transition cursor-pointer active:scale-95"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5 text-slate-400" />
+                    <span>Check for updates</span>
+                  </button>
+                )}
+
+                {updateStatus === "checking" && (
+                  <div className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#141414] px-3.5 py-2 text-xs text-slate-300">
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#FF5722]" />
+                    <span>Checking for updates…</span>
+                  </div>
+                )}
+
+                {updateStatus === "up-to-date" && (
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-400">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>You are up to date</span>
+                  </div>
+                )}
+
+                {updateStatus === "available" && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenUpdateModal?.()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer active:scale-95"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Install update ({availableVersion})</span>
+                  </button>
+                )}
+
+                {updateStatus === "error" && (
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-300">
+                    <AlertCircle className="h-3.5 w-3.5 text-red-400" />
+                    <span>Update check unavailable</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Voice Match Training & Calibration Wizard */}
+      <VoiceCalibrationModal
+        isOpen={isCalibrateOpen}
+        onClose={() => setIsCalibrateOpen(false)}
+        phrase={wakeWordPhrase}
+        onCalibrationSuccess={refreshEnrollment}
+      />
+    </div>
+  );
+}

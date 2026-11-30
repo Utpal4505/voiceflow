@@ -20,15 +20,15 @@ interface Props {
 
 type FilterType = "all" | "english" | "multilingual" | "installed";
 
-// Approximate memory footprints for Whisper model architectures
+// Approximate memory footprints for Whisper & Moonshine model architectures
 const RAM_REQUIREMENTS: Record<string, string> = {
   "tiny.en": "~150 MB",
   tiny: "~150 MB",
   "base.en": "~250 MB",
-  "base.en-q5": "~180 MB",
+  "base.en-q5_0": "~180 MB",
   base: "~250 MB",
   "small.en": "~600 MB",
-  "small.en-q5": "~400 MB",
+  "small.en-q5_1": "~400 MB",
   small: "~600 MB",
   "medium.en": "~1.8 GB",
   medium: "~1.8 GB",
@@ -163,9 +163,9 @@ export default function ModelManager({
                   <td className="py-3.5 px-4 font-medium text-slate-200">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold">{model.name}</span>
-                      {model.id === "base.en" && (
+                      {(model.id === "moonshine-small-streaming" || model.id === "base") && (
                         <span className="rounded bg-[#FF5722]/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#FF7A50] border border-[#FF5722]/30">
-                          Recommended
+                          {model.id === "moonshine-small-streaming" ? "Default EN" : "Default TR→EN"}
                         </span>
                       )}
                       {model.id.includes("q5") && (
@@ -196,7 +196,9 @@ export default function ModelManager({
                         : model.speed === "Fast"
                         ? "⚡ Fast (~250ms)"
                         : model.speed === "Good"
-                        ? "⚡ Moderate (~550ms)"
+                        ? "⚡ Good (~450ms)"
+                        : model.speed === "Moderate"
+                        ? "⏳ Moderate (~850ms)"
                         : "⏳ Heavy (~1400ms)"}
                     </span>
                   </td>

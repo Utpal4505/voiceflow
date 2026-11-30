@@ -4,16 +4,14 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import AudioStudio from "../components/audio/AudioStudio";
 import ModelManager from "../components/models/ModelManager";
 import HistoryView from "../components/history/HistoryView";
-import VocabularyView from "../components/vocabulary/VocabularyView";
-import SettingsModal from "../components/settings/SettingsModal";
+import SettingsView from "../components/settings/SettingsView";
 import UpdateModal from "../components/updater/UpdateModal";
 import { useAudio } from "../hooks/useAudio";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useHistoryStore } from "../stores/historyStore";
-import { useVocabularyStore } from "../stores/vocabularyStore";
 import VoiceFlowLogo from "../components/common/VoiceFlowLogo";
-import { Mic, Cpu, History, BookOpen, Loader2, Settings } from "lucide-react";
+import { Mic, Cpu, History, Loader2, Settings } from "lucide-react";
 import {
   trackAppLaunched,
   trackSpeechStarted,
@@ -21,13 +19,12 @@ import {
   trackSpeechFailed,
 } from "../lib/telemetry";
 
-export type NavTab = "studio" | "models" | "history" | "vocabulary";
+export type NavTab = "studio" | "models" | "history" | "settings";
 
 export default function MainWindow() {
   const [activeTab, setActiveTab] = useState<NavTab>("studio");
   const [liveText, setLiveText] = useState("");
   const [autostartEnabled, setAutostartEnabled] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const currentSessionIdRef = useRef<string | null>(null);
   const startTimeRef = useRef<number>(0);
@@ -72,6 +69,8 @@ export default function MainWindow() {
     selectedDeviceId,
     availableDevices,
     setSelectedDeviceId,
+    translateToEnglish,
+    setTranslateToEnglish,
     initDeviceListener,
   } = useSettingsStore();
 
@@ -98,7 +97,6 @@ export default function MainWindow() {
   sessionStateRef.current = sessionState;
 
   const { history, addHistoryItem } = useHistoryStore();
-  const { terms } = useVocabularyStore();
 
   const hasTrackedLaunchRef = useRef(false);
   useEffect(() => {
@@ -141,16 +139,15 @@ export default function MainWindow() {
   // Record finalized transcription into local history
   const handleFinalizeTranscription = useCallback(
     (finalText: string) => {
-      if (hasInsertedRef.current || !finalText) return;
+      const cleanText = finalText.trim();
+      if (hasInsertedRef.current || !cleanText) return;
       hasInsertedRef.current = true;
 
-      // Apply Custom Technical Vocabulary replacements & Voice Formatting Macros ("new line", snippets)
-      const processedText = useVocabularyStore.getState().applyReplacements(finalText);
       const durationMs = Date.now() - (startTimeRef.current || Date.now());
 
       // Add to persistent history
       addHistoryItem({
-        text: processedText,
+        text: cleanText,
         timestamp: Date.now(),
         durationMs,
       });
@@ -161,7 +158,7 @@ export default function MainWindow() {
         sessionId: currentSessionIdRef.current || undefined,
         source: "main_window",
         audioDurationSec: durationMs / 1000,
-        wordCount: processedText.trim().split(/\s+/).filter(Boolean).length,
+        wordCount: cleanText.split(/\s+/).filter(Boolean).length,
         totalLatencyMs: durationMs,
         rtf: transcript?.metrics?.rtf,
         modelId: transcript?.metrics?.modelId || activeM?.id,
@@ -255,13 +252,14 @@ export default function MainWindow() {
   const handleCancelDictationRef = useRef(handleCancelDictation);
   handleCancelDictationRef.current = handleCancelDictation;
 
-  // When transcription is received in MainWindow, show text in pad and store in history without stealing focus
+  // When transcription is received in MainWindow, show live partials + final text without rewriting words
   useEffect(() => {
-    if (sessionState === "done" && transcript?.text) {
-      const processed = useVocabularyStore.getState().applyReplacements(transcript.text);
-      setLiveText(processed);
+    if (sessionState === "recording" && transcript?.text) {
+      setLiveText(transcript.text);
+    } else if (sessionState === "done" && transcript?.text) {
+      setLiveText(transcript.text);
       if (!hasInsertedRef.current) {
-        handleFinalizeTranscriptionRef.current(processed);
+        handleFinalizeTranscriptionRef.current(transcript.text);
       }
     } else if (sessionState === "error" && currentSessionIdRef.current) {
       const activeM = models.find((m) => m.active);
@@ -356,9 +354,9 @@ export default function MainWindow() {
 
   const navItems = [
     { id: "studio" as NavTab, label: "Voice Studio", icon: Mic },
-    { id: "models" as NavTab, label: "Whisper Models", icon: Cpu },
+    { id: "models" as NavTab, label: "Neural Models", icon: Cpu },
     { id: "history" as NavTab, label: "History Log", icon: History, count: history.length },
-    { id: "vocabulary" as NavTab, label: "Vocabulary", icon: BookOpen, count: terms.length },
+    { id: "settings" as NavTab, label: "Settings", icon: Settings },
   ];
 
   return (
@@ -417,7 +415,9 @@ export default function MainWindow() {
           ) : sessionState === "processing" ? (
             <div className="flex items-center gap-2 rounded-full border border-[#FF5722]/40 bg-[#FF5722]/15 px-3 py-1 text-xs text-[#FFA07A]">
               <Loader2 className="h-3 w-3 animate-spin text-[#FF5722]" />
-              <span className="text-[11px] font-semibold">Transcribing...</span>
+              <span className="text-[11px] font-semibold">
+                {translateToEnglish ? "Translating..." : "Transcribing..."}
+              </span>
             </div>
           ) : (
             <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#141414] px-3 py-1.5 text-xs text-slate-300 shadow-inner">
@@ -434,11 +434,15 @@ export default function MainWindow() {
             </div>
           )}
 
-          {/* Clean Settings Gear Button */}
+          {/* Clean Settings Shortcut Button */}
           <button
-            onClick={() => setIsSettingsOpen(true)}
-            className="rounded-lg border border-white/[0.08] bg-[#141414] hover:bg-white/[0.06] hover:border-white/[0.16] p-2 text-slate-400 hover:text-white transition cursor-pointer active:scale-95 shadow-inner"
-            title="Open Preferences & Settings"
+            onClick={() => setActiveTab("settings")}
+            className={`rounded-lg border p-2 transition cursor-pointer active:scale-95 shadow-inner ${
+              activeTab === "settings"
+                ? "border-[#FF5722]/50 bg-[#FF5722]/15 text-[#FF5722]"
+                : "border-white/[0.08] bg-[#141414] hover:bg-white/[0.06] hover:border-white/[0.16] text-slate-400 hover:text-white"
+            }`}
+            title="Open Settings"
           >
             <Settings className="h-4 w-4" />
           </button>
@@ -446,17 +450,7 @@ export default function MainWindow() {
       </header>
 
       {/* Auto-Updater Modal (Only shows when an actual update is available) */}
-      <UpdateModal triggerCheckRef={triggerUpdateCheckRef} />
-
-      {/* Preferences & System Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        autostartEnabled={autostartEnabled}
-        onToggleAutostart={handleToggleAutostart}
-        hardwareProfile={hardwareProfile}
-        onOpenUpdateModal={() => triggerUpdateCheckRef.current?.()}
-      />
+      <UpdateModal currentVersion="v0.3.1" triggerCheckRef={triggerUpdateCheckRef} />
 
       {/* Main Full-Bleed Content Workspace */}
       <main className="flex-1 overflow-y-auto px-8 py-6 relative z-10">
@@ -471,7 +465,9 @@ export default function MainWindow() {
             error={error}
             onToggleDictation={handleToggleDictation}
             hardwareProfile={hardwareProfile}
-            activeModelName={activeModel?.name}
+            activeModel={activeModel}
+            translateToEnglish={translateToEnglish}
+            onToggleTranslate={setTranslateToEnglish}
             onNavigateHistory={() => setActiveTab("history")}
             onNavigateModels={() => setActiveTab("models")}
             liveText={liveText}
@@ -492,7 +488,14 @@ export default function MainWindow() {
 
         {activeTab === "history" && <HistoryView />}
 
-        {activeTab === "vocabulary" && <VocabularyView />}
+        {activeTab === "settings" && (
+          <SettingsView
+            autostartEnabled={autostartEnabled}
+            onToggleAutostart={handleToggleAutostart}
+            hardwareProfile={hardwareProfile}
+            onOpenUpdateModal={() => triggerUpdateCheckRef.current?.()}
+          />
+        )}
       </main>
     </div>
   );

@@ -6,7 +6,6 @@ import { useAudio } from "../hooks/useAudio";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useHistoryStore } from "../stores/historyStore";
 import { useSettingsStore } from "../stores/settingsStore";
-import { useVocabularyStore } from "../stores/vocabularyStore";
 import VoiceFlowLogo from "../components/common/VoiceFlowLogo";
 import { Mic, Check, AlertCircle, Loader2, Globe, Search, Sparkles } from "lucide-react";
 import {
@@ -217,8 +216,8 @@ export default function OverlayWindow() {
       console.log("[Overlay] handleInsert called with:", textToInsert, "hasInserted:", hasInsertedRef.current);
       if (hasInsertedRef.current || !textToInsert) return;
 
-      // Apply Custom Technical Vocabulary replacements & Voice Formatting Macros ("new line", snippets)
-      const processedText = useVocabularyStore.getState().applyReplacements(textToInsert);
+      const processedText = textToInsert.trim();
+      if (!processedText) return;
 
       // Smart Voice Action Interception (App Launcher / Web Search / Domain Open)
       const { voiceActionsEnabled } = useSettingsStore.getState();
@@ -521,7 +520,7 @@ export default function OverlayWindow() {
       className="flex h-screen w-screen items-center justify-center p-2 select-none font-sans overflow-hidden bg-transparent"
     >
       {/* Floating Dynamic Capsule Pill (Uses exact VoiceFlow Design Token System) */}
-      <div className="vf-hud-container w-full max-w-[440px] justify-between">
+      <div className="vf-hud-container w-full max-w-[464px] justify-between">
         {/* VoiceFlow Brand Mark / State Orb */}
         <div className="relative flex h-7 w-7 shrink-0 items-center justify-center">
           {executingAction ? (
@@ -578,7 +577,9 @@ export default function OverlayWindow() {
                   {executingAction.label}
                 </span>
               ) : sessionState === "processing" ? (
-                <span className="text-[#FF8A65] font-semibold">Transcribing with Whisper…</span>
+                <span className="text-[#FF8A65] font-semibold">
+                  {translateToEnglish ? "Translating to English…" : "Transcribing…"}
+                </span>
               ) : sessionState === "done" ? (
                 <span className="text-[#10B981] font-semibold">
                   {transcript?.text ? `Inserting: "${transcript.text}"` : "Done!"}

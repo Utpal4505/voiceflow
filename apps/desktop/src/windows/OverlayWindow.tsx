@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { writeText as writeClipboardText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useRef, useCallback, useState } from "react";
 import WaveformBars from "../components/overlay/WaveformBars";
 import { useAudio } from "../hooks/useAudio";
@@ -16,7 +17,6 @@ import {
   trackMicrophoneSettingsOpened,
   SpeechSource,
 } from "../lib/telemetry";
-import { audioChime } from "../utils/audioChime";
 
 const MAX_RECORDING_MS = 180_000;
 
@@ -31,7 +31,8 @@ export default function OverlayWindow() {
   } | null>(null);
 
   const { addHistoryItem } = useHistoryStore();
-  const { initDeviceListener } = useSettingsStore();
+  const { initDeviceListener, translateToEnglish, setTranslateToEnglish, autoPasteEnabled } =
+    useSettingsStore();
 
   useEffect(() => {
     const unlisten = initDeviceListener();
@@ -141,11 +142,13 @@ export default function OverlayWindow() {
           lowerText.startsWith("youtube ");
 
         // Commands: 750ms silence window for instant execution without pressing Enter
-        // Long dictation: 2200ms silence window to allow natural thinking pauses
-        const silenceLimitMs = isCommand ? 750 : 2200;
+        // Dictation: user-configurable pause timeout (default 2200ms)
+        const { autoSubmitDelayMs } = useSettingsStore.getState();
+        const silenceLimitMs = isCommand ? 750 : autoSubmitDelayMs;
+        const countdownTriggerMs = Math.min(1200, Math.round(silenceLimitMs * 0.55));
 
-        // Visual Countdown during dictation thinking pause (at >= 1200ms)
-        if (!isCommand && silenceMs >= 1200 && silenceMs < silenceLimitMs) {
+        // Visual Countdown during dictation thinking pause
+        if (!isCommand && silenceMs >= countdownTriggerMs && silenceMs < silenceLimitMs) {
           const remainingSec = Math.max(1, Math.ceil((silenceLimitMs - silenceMs) / 1000));
           setCountdownSeconds(remainingSec);
         } else {
@@ -217,12 +220,15 @@ export default function OverlayWindow() {
       console.log("[Overlay] handleInsert called with:", textToInsert, "hasInserted:", hasInsertedRef.current);
       if (hasInsertedRef.current || !textToInsert) return;
 
+      const processedText = textToInsert.trim();
+      if (!processedText) return;
+
       // Smart Voice Action Interception (App Launcher / Web Search / Domain Open)
       const { voiceActionsEnabled } = useSettingsStore.getState();
       if (voiceActionsEnabled) {
         try {
           const action = await invoke<{ type: string; payload: any } | null>("parse_voice_action", {
-            text: textToInsert,
+            text: processedText,
           });
 
           if (action) {
@@ -244,7 +250,6 @@ export default function OverlayWindow() {
             }
 
             setExecutingAction({ label, category });
-            audioChime.playWakeChime();
 
             // Execute action natively via Rust
             await invoke("execute_voice_action", { action });
@@ -262,25 +267,38 @@ export default function OverlayWindow() {
       }
 
       hasInsertedRef.current = true;
+      const { translateToEnglish: isTranslateMode, autoPasteEnabled } = useSettingsStore.getState();
 
       // Add to local history log
       addHistoryItem({
-        text: textToInsert,
+        text: processedText,
         timestamp: Date.now(),
         durationMs: Date.now() - (startTimeRef.current || Date.now()),
+        mode: isTranslateMode ? "translate" : "en",
+        modelId: transcript?.metrics?.modelId,
       });
 
       const totalLatencyMs = Date.now() - (startTimeRef.current || Date.now());
-      const wordCount = textToInsert.trim().split(/\s+/).filter(Boolean).length;
+      const wordCount = processedText.trim().split(/\s+/).filter(Boolean).length;
       const audioDurationSec = transcript?.metrics?.audioDurationMs
         ? transcript.metrics.audioDurationMs / 1000
         : totalLatencyMs / 1000;
 
       const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
       try {
-        console.log("[Overlay] Invoking Tauri 'insert_text' command...");
-        await invoke("insert_text", { text: textToInsert });
-        console.log("[Overlay] 'insert_text' invocation resolved successfully");
+        if (autoPasteEnabled) {
+          console.log("[Overlay] Invoking Tauri 'insert_text' command...");
+          await invoke("insert_text", { text: processedText });
+          console.log("[Overlay] 'insert_text' invocation resolved successfully");
+        } else {
+          console.log("[Overlay] Copy-only mode enabled: writing transcript to clipboard...");
+          try {
+            await writeClipboardText(processedText);
+          } catch {
+            await navigator.clipboard.writeText(processedText);
+          }
+          await invoke("hide_overlay").catch(() => {});
+        }
 
         // Telemetry: Record successful dictation metrics (Passed)
         trackSpeechPassed({
@@ -318,7 +336,7 @@ export default function OverlayWindow() {
         hasInsertedRef.current = false;
       }
     },
-    [addHistoryItem, resetSession, stopRecording]
+    [addHistoryItem, resetSession, stopRecording, handleClose]
   );
 
   const handleSubmit = useCallback(() => {
@@ -345,6 +363,8 @@ export default function OverlayWindow() {
     lastTranscriptLenRef.current = 0;
     setCountdownSeconds(null);
 
+    const { translateToEnglish, englishEnginePreference } = useSettingsStore.getState();
+
     const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
     trackSpeechStarted({
       sessionId,
@@ -366,7 +386,10 @@ export default function OverlayWindow() {
       return;
     }
 
-    startSession(sessionId);
+    startSession(sessionId, {
+      translate: translateToEnglish,
+      enginePreference: englishEnginePreference,
+    });
 
     // Pillar 1: One-Breath Seamless Dictation - flush trailing pre-roll PCM audio chunk #0
     try {
@@ -457,7 +480,6 @@ export default function OverlayWindow() {
         unlistenWakeWord = await listen<string>("wake-word:triggered", async (event) => {
           console.log("[Overlay] Wake word triggered by Rust listener:", event.payload);
           isWakeWordRef.current = true;
-          audioChime.playWakeChime();
           try {
             const preroll = await invoke<number[] | null>("get_wake_word_preroll_audio");
             if (preroll && preroll.length > 0) {
@@ -516,7 +538,7 @@ export default function OverlayWindow() {
       className="flex h-screen w-screen items-center justify-center p-2 select-none font-sans overflow-hidden bg-transparent"
     >
       {/* Floating Dynamic Capsule Pill (Uses exact VoiceFlow Design Token System) */}
-      <div className="vf-hud-container w-full max-w-[440px] justify-between">
+      <div className="vf-hud-container w-full max-w-[464px] justify-between">
         {/* VoiceFlow Brand Mark / State Orb */}
         <div className="relative flex h-7 w-7 shrink-0 items-center justify-center">
           {executingAction ? (
@@ -573,10 +595,14 @@ export default function OverlayWindow() {
                   {executingAction.label}
                 </span>
               ) : sessionState === "processing" ? (
-                <span className="text-[#FF8A65] font-semibold">Transcribing with Whisper…</span>
+                <span className="text-[#FF8A65] font-semibold">
+                  {translateToEnglish ? "Translating to English…" : "Transcribing…"}
+                </span>
               ) : sessionState === "done" ? (
                 <span className="text-[#10B981] font-semibold">
-                  {transcript?.text ? `Inserting: "${transcript.text}"` : "Done!"}
+                  {transcript?.text
+                    ? `${autoPasteEnabled ? "Inserting" : "Copied"}: "${transcript.text}"`
+                    : "Done!"}
                 </span>
               ) : sessionState === "error" || sessionError || audioError ? (
                 <button
@@ -605,8 +631,31 @@ export default function OverlayWindow() {
           </div>
         </div>
 
-        {/* Tactile Keycap Actions */}
+        {/* Tactile Keycap Actions & Language Mode */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            onClick={() => setTranslateToEnglish(!translateToEnglish)}
+            className={`rounded px-2 py-0.5 text-[10px] font-mono font-semibold transition cursor-pointer flex items-center gap-1 ${
+              translateToEnglish
+                ? "bg-purple-500/25 border border-purple-500/40 text-purple-200 hover:bg-purple-500/35 shadow-sm"
+                : "bg-white/[0.06] border border-white/[0.1] text-slate-300 hover:bg-white/[0.1]"
+            }`}
+            title={
+              translateToEnglish
+                ? "Universal Translation Mode Active: Speak in Hindi, Telugu, Tamil, etc. -> Types clean English (Whisper Multilingual). Click to switch to Direct English Dictation."
+                : "English Dictation Active (Moonshine Streaming). Click to switch to Universal Translation (Any Language -> English via Whisper)."
+            }
+          >
+            {translateToEnglish ? (
+              <>
+                <Globe className="h-2.5 w-2.5 text-purple-300" />
+                <span>TR→EN</span>
+              </>
+            ) : (
+              <span>EN</span>
+            )}
+          </button>
+
           {sessionState === "recording" && (
             <>
               <button

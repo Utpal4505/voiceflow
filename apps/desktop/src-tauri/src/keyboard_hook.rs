@@ -1,13 +1,15 @@
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
+use crate::shortcut_config::ShortcutSpec;
 use crate::window::{restore_foreground_window, AppState};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Threading::{
     GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_RCONTROL, VK_RETURN, VK_SPACE,
+    GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
+    VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, SetWindowsHookExW,
@@ -20,7 +22,43 @@ static APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static CURRENT_HOOK: AtomicPtr<std::ffi::c_void> = AtomicPtr::new(std::ptr::null_mut());
 pub static IS_OVERLAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 static PUSH_TO_TALK_HOLDING: AtomicBool = AtomicBool::new(false);
+static RECORDING_PAUSED: AtomicBool = AtomicBool::new(false);
 static PRESS_START_TIME: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+const FLAG_CTRL: u32 = 1 << 0;
+const FLAG_ALT: u32 = 1 << 1;
+const FLAG_SHIFT: u32 = 1 << 2;
+const FLAG_SUPER: u32 = 1 << 3;
+
+// Default: Control+Space (FLAG_CTRL | VK_SPACE 0x20)
+static PACKED_SHORTCUT: AtomicU32 = AtomicU32::new((FLAG_CTRL << 16) | 0x20);
+
+fn pack_spec(spec: &ShortcutSpec) -> u32 {
+    let mut flags: u32 = 0;
+    if spec.ctrl {
+        flags |= FLAG_CTRL;
+    }
+    if spec.alt {
+        flags |= FLAG_ALT;
+    }
+    if spec.shift {
+        flags |= FLAG_SHIFT;
+    }
+    if spec.super_key {
+        flags |= FLAG_SUPER;
+    }
+    (flags << 16) | (spec.vk as u32)
+}
+
+pub fn update_shortcut(spec: &ShortcutSpec) {
+    PACKED_SHORTCUT.store(pack_spec(spec), Ordering::SeqCst);
+    PUSH_TO_TALK_HOLDING.store(false, Ordering::SeqCst);
+    println!("[KeyboardHook] Updated active Windows hotkey to '{}'", spec.canonical);
+}
+
+pub fn set_recording_paused(paused: bool) {
+    RECORDING_PAUSED.store(paused, Ordering::SeqCst);
+}
 
 pub fn set_overlay_active(active: bool) {
     IS_OVERLAY_ACTIVE.store(active, Ordering::SeqCst);
@@ -76,28 +114,59 @@ pub fn is_hook_active() -> bool {
     !CURRENT_HOOK.load(Ordering::SeqCst).is_null()
 }
 
+unsafe fn is_any_key_down(keys: &[u16]) -> bool {
+    unsafe {
+        keys.iter().any(|&k| GetAsyncKeyState(k as i32) < 0)
+    }
+}
+
+fn vk_matches_active_modifier(vk: u16, flags: u32) -> bool {
+    if (flags & FLAG_CTRL) != 0 && (vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL) {
+        return true;
+    }
+    if (flags & FLAG_ALT) != 0 && (vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU) {
+        return true;
+    }
+    if (flags & FLAG_SHIFT) != 0 && (vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT) {
+        return true;
+    }
+    if (flags & FLAG_SUPER) != 0 && (vk == VK_LWIN || vk == VK_RWIN) {
+        return true;
+    }
+    false
+}
+
 unsafe extern "system" fn low_level_keyboard_proc(
     code: i32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
     unsafe {
-        if code >= 0 {
+        if code >= 0 && !RECORDING_PAUSED.load(Ordering::SeqCst) {
             let msg = wparam as u32;
             let kbd = *(lparam as *const KBDLLHOOKSTRUCT);
             let vk = kbd.vkCode as u16;
 
-            // 1. Push-to-Talk and Global Shortcut Handler (Ctrl + Space)
-            if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
-                if vk == VK_SPACE {
-                    let is_ctrl_down = GetAsyncKeyState(VK_CONTROL as i32) < 0
-                        || GetAsyncKeyState(VK_LCONTROL as i32) < 0
-                        || GetAsyncKeyState(VK_RCONTROL as i32) < 0;
+            let packed = PACKED_SHORTCUT.load(Ordering::SeqCst);
+            let target_vk = (packed & 0xFFFF) as u16;
+            let flags = packed >> 16;
 
-                    if is_ctrl_down {
+            // 1. Push-to-Talk and Global Shortcut Handler
+            if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
+                if vk == target_vk {
+                    let ctrl_down = is_any_key_down(&[VK_CONTROL, VK_LCONTROL, VK_RCONTROL]);
+                    let alt_down = is_any_key_down(&[VK_MENU, VK_LMENU, VK_RMENU]);
+                    let shift_down = is_any_key_down(&[VK_SHIFT, VK_LSHIFT, VK_RSHIFT]);
+                    let super_down = is_any_key_down(&[VK_LWIN, VK_RWIN]);
+
+                    let modifiers_match = ctrl_down == ((flags & FLAG_CTRL) != 0)
+                        && alt_down == ((flags & FLAG_ALT) != 0)
+                        && shift_down == ((flags & FLAG_SHIFT) != 0)
+                        && super_down == ((flags & FLAG_SUPER) != 0);
+
+                    if modifiers_match {
                         let was_holding = PUSH_TO_TALK_HOLDING.swap(true, Ordering::SeqCst);
                         if !was_holding {
-                            // Initial press of Ctrl + Space
                             if let Ok(mut guard) = PRESS_START_TIME.lock() {
                                 *guard = Some(std::time::Instant::now());
                             }
@@ -107,56 +176,56 @@ unsafe extern "system" fn low_level_keyboard_proc(
                                 let is_active = IS_OVERLAY_ACTIVE.load(Ordering::SeqCst);
 
                                 if is_active {
-                                    println!("[KeyboardHook] Ctrl+Space pressed while overlay active: toggling overlay off");
+                                    println!("[KeyboardHook] Dictation shortcut pressed while overlay active: toggling overlay off");
                                     std::thread::spawn(move || {
                                         crate::toggle_overlay(app_clone);
                                     });
                                 } else {
-                                    println!("[KeyboardHook] Ctrl+Space pressed: activating overlay");
+                                    println!("[KeyboardHook] Dictation shortcut pressed: activating overlay");
                                     std::thread::spawn(move || {
                                         crate::show_overlay(app_clone);
                                     });
                                 }
                             }
                         }
-                        // Consume Space keydown so spaces are never typed into the active document
+                        // Consume primary keydown so characters/spaces are never typed into active document
                         return 1;
                     }
                 }
             } else if msg == WM_KEYUP || msg == WM_SYSKEYUP {
-                if PUSH_TO_TALK_HOLDING.load(Ordering::SeqCst) {
-                    if vk == VK_SPACE || vk == VK_CONTROL || vk == VK_LCONTROL || vk == VK_RCONTROL {
-                        PUSH_TO_TALK_HOLDING.store(false, Ordering::SeqCst);
-                        let elapsed = if let Ok(mut guard) = PRESS_START_TIME.lock() {
-                            guard.take().map(|start| start.elapsed())
-                        } else {
-                            None
-                        };
+                if PUSH_TO_TALK_HOLDING.load(Ordering::SeqCst)
+                    && (vk == target_vk || vk_matches_active_modifier(vk, flags))
+                {
+                    PUSH_TO_TALK_HOLDING.store(false, Ordering::SeqCst);
+                    let elapsed = if let Ok(mut guard) = PRESS_START_TIME.lock() {
+                        guard.take().map(|start| start.elapsed())
+                    } else {
+                        None
+                    };
 
-                        if let Some(duration) = elapsed {
-                            if duration >= std::time::Duration::from_millis(350) {
-                                println!(
-                                    "[KeyboardHook] [Push-to-Talk] Released after {}ms! Submitting recording...",
-                                    duration.as_millis()
-                                );
-                                if let Some(app) = APP_HANDLE.get() {
-                                    let app_clone = app.clone();
-                                    std::thread::spawn(move || {
-                                        let _ = app_clone.emit("overlay:submit", ());
-                                        if let Some(overlay) = app_clone.get_webview_window("overlay") {
-                                            let _ = overlay.emit("overlay:submit", ());
-                                        }
-                                    });
-                                }
-                            } else {
-                                println!(
-                                    "[KeyboardHook] [Shortcut] Quick tap detected ({}ms). Overlay remains open for dictation.",
-                                    duration.as_millis()
-                                );
+                    if let Some(duration) = elapsed {
+                        if duration >= std::time::Duration::from_millis(350) {
+                            println!(
+                                "[KeyboardHook] [Push-to-Talk] Released after {}ms! Submitting recording...",
+                                duration.as_millis()
+                            );
+                            if let Some(app) = APP_HANDLE.get() {
+                                let app_clone = app.clone();
+                                std::thread::spawn(move || {
+                                    let _ = app_clone.emit("overlay:submit", ());
+                                    if let Some(overlay) = app_clone.get_webview_window("overlay") {
+                                        let _ = overlay.emit("overlay:submit", ());
+                                    }
+                                });
                             }
+                        } else {
+                            println!(
+                                "[KeyboardHook] [Shortcut] Quick tap detected ({}ms). Overlay remains open for dictation.",
+                                duration.as_millis()
+                            );
                         }
-                        return 1; // Consume keyup
                     }
+                    return 1; // Consume keyup
                 }
             }
 

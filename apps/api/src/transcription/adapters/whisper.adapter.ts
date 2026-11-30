@@ -1,10 +1,26 @@
 import { spawn } from 'node:child_process';
-import { existsSync, promises as fs } from 'node:fs';
+import { existsSync, readdirSync, promises as fs } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { ITranscriptionAdapter, TranscriptionResult } from './transcription.adapter.js';
+import { ITranscriptionAdapter, TranscriptionResult, TranscriptionOptions } from './transcription.adapter.js';
 import { createWavBuffer } from '../wav.util.js';
 import { HardwareService } from '../hardware.service.js';
+
+const SILENCE_HALLUCINATIONS = new Set([
+  'you',
+  'thank you',
+  'thanks for watching',
+  'thank you for watching',
+  'subtitles by',
+  'please subscribe',
+  'subscribe',
+  'bye',
+  'goodbye',
+  '[music]',
+  '[applause]',
+  '[laughter]',
+  '[silence]',
+]);
 
 export class WhisperCliAdapter implements ITranscriptionAdapter {
   readonly name = 'whisper-cli';
@@ -49,7 +65,20 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
     return null;
   }
 
+  private computeRms(audioPcm: Buffer): number {
+    const sampleCount = Math.floor(audioPcm.byteLength / 2);
+    if (sampleCount === 0) return 0;
+
+    let sumSquares = 0;
+    for (let i = 0; i < sampleCount; i++) {
+      const sample = audioPcm.readInt16LE(i * 2) / 32768.0;
+      sumSquares += sample * sample;
+    }
+    return Math.sqrt(sumSquares / sampleCount);
+  }
+
   private findModelPath(modelId: string): string | null {
+    // 1. Exact match for requested model
     const filename = `ggml-${modelId}.bin`;
     const candidatePaths = [
       this.getAppDataPath('models', filename),
@@ -61,7 +90,39 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
       if (existsSync(p)) return p;
     }
 
+    // 2. Multilingual fallback if an English-only variant was requested (e.g. base.en -> base)
+    if (modelId.endsWith('.en')) {
+      const multiModelId = modelId.replace(/\.en$/, '');
+      const multiFilename = `ggml-${multiModelId}.bin`;
+      const multiPaths = [
+        this.getAppDataPath('models', multiFilename),
+        path.resolve(process.cwd(), 'models', multiFilename),
+        path.resolve(process.cwd(), '..', '..', 'models', multiFilename),
+      ];
+      for (const p of multiPaths) {
+        if (existsSync(p)) return p;
+      }
+    }
+
+    // 3. Fallback to any installed ggml-*.bin model on disk
+    const modelsDir = this.getAppDataPath('models');
+    if (existsSync(modelsDir)) {
+      try {
+        const files = readdirSync(modelsDir);
+        const anyGgml = files.find((f) => f.startsWith('ggml-') && f.endsWith('.bin') && !f.endsWith('.part'));
+        if (anyGgml) {
+          return path.join(modelsDir, anyGgml);
+        }
+      } catch {
+        // ignore readdir error
+      }
+    }
+
     return null;
+  }
+
+  hasModel(modelId: string): boolean {
+    return this.findModelPath(modelId) !== null;
   }
 
   async isAvailable(): Promise<boolean> {
@@ -74,8 +135,9 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
     sampleRate: number,
     modelId: string,
     signal?: AbortSignal,
+    options?: TranscriptionOptions,
   ): Promise<TranscriptionResult> {
-    // Guard against empty or micro-short audio (< 3200 bytes = 100ms at 16kHz 16-bit mono)
+    // 1. Guard against empty or micro-short audio (< 3200 bytes = 100ms at 16kHz 16-bit mono)
     // whisper-cli / miniaudio fails with code 11 if fed 0-frame or corrupt empty WAVs
     if (!audioPcm || audioPcm.byteLength < 3200) {
       return {
@@ -85,6 +147,29 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
           audioDurationMs: 0,
           inferenceDurationMs: 0,
           rtf: 0,
+          modelId,
+        },
+      };
+    }
+
+    const byteRate = (sampleRate * 16) / 8;
+    const audioDurationMs = byteRate > 0 ? Math.round((audioPcm.byteLength / byteRate) * 1000) : 0;
+    const profile = this.hardwareService?.getHardwareProfile();
+
+    // 2. Hardware VAD / RMS Energy Gate:
+    // If the entire buffer consists of silence or ambient room hum (RMS < 0.008),
+    // skip Whisper inference immediately. This prevents CPU usage and eliminates
+    // Whisper's notorious silence hallucinations (e.g. " you", " Thank you.").
+    const rms = this.computeRms(audioPcm);
+    if (rms < 0.008) {
+      return {
+        text: '',
+        durationMs: 0,
+        metrics: {
+          audioDurationMs,
+          inferenceDurationMs: 0,
+          rtf: 0,
+          engineTier: profile?.engineTier,
           modelId,
         },
       };
@@ -111,8 +196,9 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
     try {
       const text = await new Promise<string>((resolve, reject) => {
         let isSettled = false;
-        const profile = this.hardwareService?.getHardwareProfile();
         const threadCount = (profile?.optimalThreads ?? Math.min(8, os.cpus().length || 4)).toString();
+        const isMultilingual = !modelId.endsWith('.en') && !modelId.includes('.en-');
+
         const args = [
           '-m', modelPath,
           '-f', tempWav,
@@ -120,15 +206,30 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
           '-fa',
           '-nt',
           '-np',
-          '-l', 'en',
           '-tp', '0.0',
-          '-tpi', '0.2',
-          '-nth', '0.45',
-          '-bs', '1',
+          '-nth', '0.60',
+          '-bs', '2',
+          '-nf',
           '-sow',
           '-sns',
-          '--prompt', 'Software engineering, coding, technical dictation in clear English with correct punctuation.',
         ];
+
+        // Language selection & translation:
+        // In Universal Translation mode, Whisper auto-detects input language and directly translates to English
+        if (options?.translate) {
+          args.push('-l', 'auto', '-tr');
+        } else if (options?.language && options.language !== 'auto') {
+          args.push('-l', options.language);
+        } else if (isMultilingual) {
+          args.push('-l', 'auto');
+        } else {
+          args.push('-l', 'en');
+        }
+
+        // Clean Prompt conditioning (no hardcoded carrier sentence contamination)
+        if (options?.prompt && options.prompt.trim().length > 0) {
+          args.push('--prompt', options.prompt.trim());
+        }
 
         if (profile?.engineTier === 'gpu-cuda') {
           args.push('-dev', '0');
@@ -188,11 +289,18 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
           }
 
           if (code === 0) {
-            const cleanText = stdout
+            let cleanText = stdout
               .replace(/\[\d{2}:\d{2}:\d{2}\.\d{3}\s*-->\s*\d{2}:\d{2}:\d{2}\.\d{3}\]/g, '')
               .replace(/\[_BEG_\]/g, '')
               .replace(/\r?\n+/g, ' ')
               .trim();
+
+            // Suppress common Whisper silence hallucinations on faint audio
+            const normalized = cleanText.toLowerCase().replace(/[.!?,]/g, '').trim();
+            if (SILENCE_HALLUCINATIONS.has(normalized) && rms < 0.02) {
+              cleanText = '';
+            }
+
             resolve(cleanText);
           } else {
             reject(new Error(`whisper-cli failed (code ${code}): ${stderr}`));
@@ -214,7 +322,6 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
       const byteRate = (sampleRate * 16) / 8;
       const audioDurationMs = byteRate > 0 ? Math.round((audioPcm.byteLength / byteRate) * 1000) : 0;
       const rtf = audioDurationMs > 0 ? Number((inferenceDurationMs / audioDurationMs).toFixed(3)) : 0;
-      const profile = this.hardwareService?.getHardwareProfile();
 
       return {
         text,

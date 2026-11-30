@@ -18,7 +18,11 @@ import { WhisperModelId } from '@voiceflow/contracts';
 interface SessionStartPayload {
   sessionId: string;
   modelId?: WhisperModelId;
+  enginePreference?: 'auto' | 'whisper';
   sampleRate?: number;
+  language?: string;
+  translate?: boolean;
+  prompt?: string;
 }
 
 interface AudioChunkPayload {
@@ -69,6 +73,7 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (activeSessionId) {
       this.activePartials.delete(activeSessionId);
       this.transcriptionService.cancel(activeSessionId);
+      this.transcriptionService.getMoonshineAdapter().cancelStreamingSession(activeSessionId);
       this.sessionService.cancelSession(activeSessionId);
       this.clientSessionMap.delete(client.id);
     }
@@ -80,10 +85,10 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('session_start')
-  handleSessionStart(
+  async handleSessionStart(
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: SessionStartPayload,
-  ): void {
+  ): Promise<void> {
     // Purge any lingering state from earlier sessions for this client
     const previousSessionId = this.clientSessionMap.get(client.id);
     if (previousSessionId && previousSessionId !== payload.sessionId) {
@@ -96,13 +101,49 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.activePartials.delete(payload.sessionId);
     this.transcriptionService.cancel(payload.sessionId);
 
-    const activeModel = payload.modelId || this.modelsService.getActiveModelId();
+    // Smart Dual-Engine Routing:
+    // - If translation is requested (Any Language -> English): always route to Whisper Multilingual.
+    // - If English dictation: use selected Whisper model when enginePreference === 'whisper',
+    //   otherwise route to Moonshine streaming when available.
+    let activeModel = payload.modelId;
+    if (payload.translate) {
+      // Never allow English-only models (e.g. Moonshine or *.en) when translation is requested
+      if (!activeModel || activeModel.startsWith('moonshine') || activeModel.endsWith('.en') || activeModel.includes('.en-')) {
+        activeModel = this.modelsService.getMultilingualModelId();
+      }
+      this.logger.log(`[Dual-Engine Routing] Translation mode active -> routed to Whisper Multilingual (${activeModel})`);
+    } else if (!activeModel) {
+      if (payload.enginePreference === 'whisper') {
+        activeModel = this.modelsService.getEnglishWhisperModelId();
+        this.logger.log(`[Dual-Engine Routing] Whisper-only English override active -> routed to ${activeModel}`);
+      } else {
+        const moonshineAvailable = await this.transcriptionService.getMoonshineAdapter().isAvailable();
+        activeModel = moonshineAvailable ? 'moonshine-small-streaming' : this.modelsService.getEnglishWhisperModelId();
+        this.logger.log(`[Dual-Engine Routing] Direct English dictation active -> routed to ${activeModel}`);
+      }
+    }
 
     const session = this.sessionService.startSession(
       payload.sessionId,
       activeModel,
       payload.sampleRate,
+      {
+        language: payload.language,
+        translate: payload.translate,
+        prompt: payload.prompt,
+      },
     );
+
+    if (activeModel === 'moonshine-small-streaming') {
+      this.transcriptionService.getMoonshineAdapter().startStreamingSession(payload.sessionId, (partialText) => {
+        this.logger.log(`[Moonshine Partial] Session ${payload.sessionId}: "${partialText}"`);
+        client.emit('partial_transcript', {
+          sessionId: payload.sessionId,
+          text: partialText,
+          isFinal: false,
+        });
+      });
+    }
 
     client.emit('session_started', {
       sessionId: session.id,
@@ -121,6 +162,12 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
       : Buffer.from(payload.buffer);
 
     this.sessionService.addChunk(payload.sessionId, buf, payload.seq);
+
+    const session = this.sessionService.getSession(payload.sessionId);
+    if (session?.modelId === 'moonshine-small-streaming') {
+      this.transcriptionService.getMoonshineAdapter().feedStreamingChunk(payload.sessionId, buf);
+      return;
+    }
 
     const lastPartialTime = this.lastPartialTimeMap.get(payload.sessionId) || 0;
     const now = Date.now();
@@ -142,6 +189,11 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
             session.chunks,
             session.sampleRate,
             session.modelId,
+            {
+              language: session.language,
+              translate: session.translate,
+              prompt: session.prompt,
+            },
           )
           .then((text) => {
             if (text && text.trim().length > 0) {
@@ -181,6 +233,33 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.activePartials.delete(payload.sessionId);
     this.transcriptionService.cancelActivePartials(payload.sessionId);
 
+    // If active model is Moonshine Streaming, finalize through the sidecar
+    if (session.modelId === 'moonshine-small-streaming') {
+      try {
+        this.logger.log(`[Moonshine Finalize] Finalizing session ${session.id}...`);
+        const text = await this.transcriptionService.getMoonshineAdapter().stopStreamingSession(session.id);
+        const byteRate = (session.sampleRate * 16) / 8;
+        const audioDurationMs = byteRate > 0 ? Math.round((session.totalBytes / byteRate) * 1000) : 0;
+        this.logger.log(`[Moonshine Finalize] Done for ${session.id}: "${text}"`);
+        client.emit('final_transcript', {
+          sessionId: session.id,
+          text,
+          isFinal: true,
+          metrics: {
+            audioDurationMs,
+            inferenceDurationMs: 0,
+            rtf: 0,
+            engineTier: 'cpu-avx2',
+            modelId: session.modelId,
+          },
+        });
+        return;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`Moonshine streaming stop failed: ${msg}. Falling back to batch transcription.`);
+      }
+    }
+
     // Guard against 0-chunk or micro-short audio payloads (e.g. mic permission denied, instant click)
     if (!session.chunks || session.chunks.length === 0 || session.totalBytes < 3200) {
       this.logger.log(
@@ -201,6 +280,11 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
         session.chunks,
         session.sampleRate,
         session.modelId,
+        {
+          language: session.language,
+          translate: session.translate,
+          prompt: session.prompt,
+        },
       );
 
       this.logger.log(`[Finalize] Done for ${session.id}: "${result.text}" (RTF: ${result.metrics?.rtf ?? 'N/A'})`);
@@ -233,6 +317,7 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.clientSessionMap.delete(client.id);
     this.activePartials.delete(payload.sessionId);
     this.transcriptionService.cancel(payload.sessionId);
+    this.transcriptionService.getMoonshineAdapter().cancelStreamingSession(payload.sessionId);
     this.sessionService.cancelSession(payload.sessionId);
     this.logger.log(`Session reset: ${payload.sessionId}`);
     client.emit('session_reset_complete', { sessionId: payload.sessionId });
@@ -246,6 +331,7 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
     this.clientSessionMap.delete(client.id);
     this.activePartials.delete(payload.sessionId);
     this.transcriptionService.cancel(payload.sessionId);
+    this.transcriptionService.getMoonshineAdapter().cancelStreamingSession(payload.sessionId);
     this.sessionService.cancelSession(payload.sessionId);
     client.emit('session_cancelled', { sessionId: payload.sessionId });
   }

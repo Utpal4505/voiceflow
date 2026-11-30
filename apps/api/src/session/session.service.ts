@@ -7,6 +7,9 @@ export interface RecordingSession {
   sampleRate: number;
   chunks: Buffer[];
   totalBytes: number;
+  language?: string;
+  translate?: boolean;
+  prompt?: string;
 }
 
 @Injectable()
@@ -14,7 +17,12 @@ export class SessionService {
   private readonly logger = new Logger(SessionService.name);
   private readonly sessions = new Map<string, RecordingSession>();
 
-  startSession(id: string, modelId = 'base.en', sampleRate = 16000): RecordingSession {
+  startSession(
+    id: string,
+    modelId = 'base.en',
+    sampleRate = 16000,
+    options?: { language?: string; translate?: boolean; prompt?: string },
+  ): RecordingSession {
     const session: RecordingSession = {
       id,
       startTime: Date.now(),
@@ -22,10 +30,15 @@ export class SessionService {
       sampleRate,
       chunks: [],
       totalBytes: 0,
+      language: options?.language,
+      translate: options?.translate,
+      prompt: options?.prompt,
     };
 
     this.sessions.set(id, session);
-    this.logger.log(`Session started: ${id} (sampleRate: ${sampleRate}Hz, model: ${modelId})`);
+    this.logger.log(
+      `Session started: ${id} (sampleRate: ${sampleRate}Hz, model: ${modelId}, lang: ${options?.language || 'auto'}, translate: ${options?.translate || false})`,
+    );
     return session;
   }
 

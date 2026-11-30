@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ITranscriptionAdapter, TranscriptionResult } from './adapters/transcription.adapter.js';
+import { ITranscriptionAdapter, TranscriptionResult, TranscriptionOptions } from './adapters/transcription.adapter.js';
 import { WhisperCliAdapter } from './adapters/whisper.adapter.js';
+import { MoonshineSidecarAdapter } from './adapters/moonshine.adapter.js';
 import { MockTranscriptionAdapter } from './adapters/mock.adapter.js';
 import { HardwareService } from './hardware.service.js';
 
@@ -8,6 +9,7 @@ import { HardwareService } from './hardware.service.js';
 export class TranscriptionService {
   private readonly logger = new Logger(TranscriptionService.name);
   private readonly whisperAdapter: WhisperCliAdapter;
+  private readonly moonshineAdapter = new MoonshineSidecarAdapter();
   private readonly mockAdapter = new MockTranscriptionAdapter();
 
   private readonly processingLocks = new Set<string>();
@@ -18,10 +20,20 @@ export class TranscriptionService {
     this.whisperAdapter = new WhisperCliAdapter(this.hardwareService);
   }
 
-  private async selectAdapter(): Promise<ITranscriptionAdapter> {
-    if (await this.whisperAdapter.isAvailable()) {
-      return this.whisperAdapter;
+  getMoonshineAdapter(): MoonshineSidecarAdapter {
+    return this.moonshineAdapter;
+  }
+
+  private async selectAdapter(modelId?: string): Promise<ITranscriptionAdapter> {
+    if (modelId?.startsWith('moonshine') && (await this.moonshineAdapter.isAvailable())) {
+      return this.moonshineAdapter;
     }
+    if (await this.whisperAdapter.isAvailable()) {
+      if (!modelId || this.whisperAdapter.hasModel(modelId)) {
+        return this.whisperAdapter;
+      }
+    }
+    this.logger.warn(`[selectAdapter] Neither Moonshine nor requested Whisper model '${modelId}' found on disk. Falling back to mock adapter.`);
     return this.mockAdapter;
   }
 
@@ -64,6 +76,7 @@ export class TranscriptionService {
     chunks: Buffer[],
     sampleRate = 16000,
     modelId = 'base.en',
+    options?: TranscriptionOptions,
   ): Promise<string | null> {
     if (this.processingLocks.has(sessionId) || chunks.length === 0) {
       return null;
@@ -77,9 +90,9 @@ export class TranscriptionService {
     this.processingLocks.add(sessionId);
 
     try {
-      const adapter = await this.selectAdapter();
+      const adapter = await this.selectAdapter(modelId);
       const combined = Buffer.concat(chunks);
-      const result = await adapter.transcribe(combined, sampleRate, modelId, controller.signal);
+      const result = await adapter.transcribe(combined, sampleRate, modelId, controller.signal, options);
       return result.text;
     } catch (err: unknown) {
       if (controller.signal.aborted) {
@@ -101,6 +114,7 @@ export class TranscriptionService {
     chunks: Buffer[],
     sampleRate = 16000,
     modelId = 'base.en',
+    options?: TranscriptionOptions,
   ): Promise<TranscriptionResult> {
     if (!chunks || chunks.length === 0) {
       return {
@@ -118,9 +132,9 @@ export class TranscriptionService {
     this.processingLocks.add(sessionId);
 
     try {
-      const adapter = await this.selectAdapter();
+      const adapter = await this.selectAdapter(modelId);
       const combined = Buffer.concat(chunks);
-      const result = await adapter.transcribe(combined, sampleRate, modelId, controller.signal);
+      const result = await adapter.transcribe(combined, sampleRate, modelId, controller.signal, options);
       this.logger.log(`Final transcript for ${sessionId} (${result.durationMs}ms): "${result.text}"`);
       return result;
     } finally {

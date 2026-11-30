@@ -1,4 +1,4 @@
-import { ITranscriptionAdapter, TranscriptionResult } from './transcription.adapter.js';
+import { ITranscriptionAdapter, TranscriptionResult, TranscriptionOptions } from './transcription.adapter.js';
 
 export class MockTranscriptionAdapter implements ITranscriptionAdapter {
   readonly name = 'mock-adapter';
@@ -19,6 +19,7 @@ export class MockTranscriptionAdapter implements ITranscriptionAdapter {
     sampleRate: number,
     _modelId?: string,
     _signal?: AbortSignal,
+    _options?: TranscriptionOptions,
   ): Promise<TranscriptionResult> {
     const start = Date.now();
     const durationSeconds = audioPcm.byteLength / (sampleRate * 2);

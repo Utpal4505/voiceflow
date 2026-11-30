@@ -6,6 +6,7 @@ export interface HistoryItem {
   timestamp: number;
   durationMs: number;
   modelId?: string;
+  mode?: "en" | "translate";
   charCount: number;
   wordCount: number;
 }

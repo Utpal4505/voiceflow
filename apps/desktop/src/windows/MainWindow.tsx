@@ -2,18 +2,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useState, useRef, useCallback } from "react";
 import AudioStudio from "../components/audio/AudioStudio";
-import ModelManager from "../components/models/ModelManager";
 import HistoryView from "../components/history/HistoryView";
-import VocabularyView from "../components/vocabulary/VocabularyView";
-import SettingsModal from "../components/settings/SettingsModal";
+import SettingsView, { type SettingsSection } from "../components/settings/SettingsView";
 import UpdateModal from "../components/updater/UpdateModal";
 import { useAudio } from "../hooks/useAudio";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useHistoryStore } from "../stores/historyStore";
-import { useVocabularyStore } from "../stores/vocabularyStore";
 import VoiceFlowLogo from "../components/common/VoiceFlowLogo";
-import { Mic, Cpu, History, BookOpen, Loader2, Settings } from "lucide-react";
+import { Mic, History, Loader2, Settings } from "lucide-react";
 import {
   trackAppLaunched,
   trackSpeechStarted,
@@ -21,13 +18,13 @@ import {
   trackSpeechFailed,
 } from "../lib/telemetry";
 
-export type NavTab = "studio" | "models" | "history" | "vocabulary";
+export type NavTab = "studio" | "history" | "settings";
 
 export default function MainWindow() {
   const [activeTab, setActiveTab] = useState<NavTab>("studio");
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>("speech");
   const [liveText, setLiveText] = useState("");
   const [autostartEnabled, setAutostartEnabled] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const currentSessionIdRef = useRef<string | null>(null);
   const startTimeRef = useRef<number>(0);
@@ -72,6 +69,10 @@ export default function MainWindow() {
     selectedDeviceId,
     availableDevices,
     setSelectedDeviceId,
+    translateToEnglish,
+    setTranslateToEnglish,
+    englishEnginePreference,
+    globalShortcut,
     initDeviceListener,
   } = useSettingsStore();
 
@@ -98,7 +99,6 @@ export default function MainWindow() {
   sessionStateRef.current = sessionState;
 
   const { history, addHistoryItem } = useHistoryStore();
-  const { terms } = useVocabularyStore();
 
   const hasTrackedLaunchRef = useRef(false);
   useEffect(() => {
@@ -141,16 +141,20 @@ export default function MainWindow() {
   // Record finalized transcription into local history
   const handleFinalizeTranscription = useCallback(
     (finalText: string) => {
-      if (hasInsertedRef.current || !finalText) return;
+      const cleanText = finalText.trim();
+      if (hasInsertedRef.current || !cleanText) return;
       hasInsertedRef.current = true;
 
       const durationMs = Date.now() - (startTimeRef.current || Date.now());
+      const isTranslate = useSettingsStore.getState().translateToEnglish;
 
       // Add to persistent history
       addHistoryItem({
-        text: finalText,
+        text: cleanText,
         timestamp: Date.now(),
         durationMs,
+        mode: isTranslate ? "translate" : "en",
+        modelId: transcript?.metrics?.modelId,
       });
 
       // Track speech passed (success) in PostHog telemetry
@@ -159,7 +163,7 @@ export default function MainWindow() {
         sessionId: currentSessionIdRef.current || undefined,
         source: "main_window",
         audioDurationSec: durationMs / 1000,
-        wordCount: finalText.trim().split(/\s+/).filter(Boolean).length,
+        wordCount: cleanText.split(/\s+/).filter(Boolean).length,
         totalLatencyMs: durationMs,
         rtf: transcript?.metrics?.rtf,
         modelId: transcript?.metrics?.modelId || activeM?.id,
@@ -184,6 +188,8 @@ export default function MainWindow() {
     startTimeRef.current = Date.now();
     hasInsertedRef.current = false;
 
+    const { translateToEnglish, englishEnginePreference } = useSettingsStore.getState();
+
     const activeM = models.find((m) => m.active);
     trackSpeechStarted({
       sessionId,
@@ -207,7 +213,10 @@ export default function MainWindow() {
       return;
     }
 
-    startSession(sessionId);
+    startSession(sessionId, {
+      translate: translateToEnglish,
+      enginePreference: englishEnginePreference,
+    });
   }, [startSession, resetSession, models, error]);
 
   const handleStartDictationRef = useRef(handleStartDictation);
@@ -249,9 +258,11 @@ export default function MainWindow() {
   const handleCancelDictationRef = useRef(handleCancelDictation);
   handleCancelDictationRef.current = handleCancelDictation;
 
-  // When transcription is received in MainWindow, show text in pad and store in history without stealing focus
+  // When transcription is received in MainWindow, show live partials + final text without rewriting words
   useEffect(() => {
-    if (sessionState === "done" && transcript?.text) {
+    if (sessionState === "recording" && transcript?.text) {
+      setLiveText(transcript.text);
+    } else if (sessionState === "done" && transcript?.text) {
       setLiveText(transcript.text);
       if (!hasInsertedRef.current) {
         handleFinalizeTranscriptionRef.current(transcript.text);
@@ -349,20 +360,16 @@ export default function MainWindow() {
 
   const navItems = [
     { id: "studio" as NavTab, label: "Voice Studio", icon: Mic },
-    { id: "models" as NavTab, label: "Whisper Models", icon: Cpu },
-    { id: "history" as NavTab, label: "History Log", icon: History, count: history.length },
-    { id: "vocabulary" as NavTab, label: "Vocabulary", icon: BookOpen, count: terms.length },
+    { id: "history" as NavTab, label: "History", icon: History, count: history.length },
+    { id: "settings" as NavTab, label: "Settings", icon: Settings },
   ];
 
   return (
-    <div className="flex h-screen flex-col bg-[#212121] vf-dot-grid text-slate-100 select-none overflow-hidden font-sans relative">
-      {/* Subtle Atmospheric Warm Glow Mesh matching landing page (Pure Coral) */}
-      <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 h-96 w-[700px] rounded-full bg-[#FF5722]/[0.08] blur-3xl z-0" />
-
-      {/* Top Integrated Desktop Header Navigation */}
-      <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/[0.08] bg-[#181818]/90 backdrop-blur-md px-6 z-20">
+    <div className="flex h-screen flex-col bg-[#171719] vf-studio-bg text-slate-100 select-none overflow-hidden font-sans relative">
+      {/* Top Integrated Desktop Header Navigation (3-col grid locks center rail against status text width changes) */}
+      <header className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-white/[0.07] bg-[#131315]/95 backdrop-blur-md px-6 z-20">
         {/* Left: Brand Mark */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 justify-self-start">
           <VoiceFlowLogo className="h-7 w-7 rounded-lg shadow-sm shadow-[#FF5722]/30" />
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold tracking-tight text-white">VoiceFlow</span>
@@ -370,7 +377,7 @@ export default function MainWindow() {
         </div>
 
         {/* Center: Clean Segmented Navigation Rail */}
-        <nav className="flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#141414] p-1 shadow-inner">
+        <nav className="flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#111114] p-1 shadow-inner justify-self-center">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -379,9 +386,9 @@ export default function MainWindow() {
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
                   isActive
-                    ? "bg-[#282828] text-white shadow-xs border border-white/[0.14] font-semibold"
+                    ? "bg-[#242428] text-white shadow-xs border border-white/[0.14] font-semibold"
                     : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
                 }`}
               >
@@ -399,9 +406,8 @@ export default function MainWindow() {
           })}
         </nav>
 
-        {/* Right: Status Indicator & Settings Trigger */}
-        <div className="flex items-center gap-3">
-          {/* Live Dictation State / Engine Badge */}
+        {/* Right: Engine Connection Status */}
+        <div className="flex items-center gap-3 justify-self-end">
           {isRecording ? (
             <div className="flex items-center gap-2 rounded-full border border-[#FF5722]/40 bg-[#FF5722]/15 px-3 py-1 text-xs text-[#FFA07A] animate-pulse">
               <span className="h-2 w-2 rounded-full bg-[#FF5722] shadow-[0_0_8px_rgba(255,87,34,0.8)]" />
@@ -410,10 +416,12 @@ export default function MainWindow() {
           ) : sessionState === "processing" ? (
             <div className="flex items-center gap-2 rounded-full border border-[#FF5722]/40 bg-[#FF5722]/15 px-3 py-1 text-xs text-[#FFA07A]">
               <Loader2 className="h-3 w-3 animate-spin text-[#FF5722]" />
-              <span className="text-[11px] font-semibold">Transcribing...</span>
+              <span className="text-[11px] font-semibold">
+                {translateToEnglish ? "Translating..." : "Transcribing..."}
+              </span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#141414] px-3 py-1.5 text-xs text-slate-300 shadow-inner">
+            <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111114] px-3 py-1.5 text-xs text-slate-300 shadow-inner">
               <span
                 className={`h-2 w-2 rounded-full ${
                   isConnected
@@ -426,33 +434,14 @@ export default function MainWindow() {
               </span>
             </div>
           )}
-
-          {/* Clean Settings Gear Button */}
-          <button
-            onClick={() => setIsSettingsOpen(true)}
-            className="rounded-lg border border-white/[0.08] bg-[#141414] hover:bg-white/[0.06] hover:border-white/[0.16] p-2 text-slate-400 hover:text-white transition cursor-pointer active:scale-95 shadow-inner"
-            title="Open Preferences & Settings"
-          >
-            <Settings className="h-4 w-4" />
-          </button>
         </div>
       </header>
 
       {/* Auto-Updater Modal (Only shows when an actual update is available) */}
-      <UpdateModal triggerCheckRef={triggerUpdateCheckRef} />
+      <UpdateModal currentVersion="v0.3.1" triggerCheckRef={triggerUpdateCheckRef} />
 
-      {/* Preferences & System Settings Modal */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        autostartEnabled={autostartEnabled}
-        onToggleAutostart={handleToggleAutostart}
-        hardwareProfile={hardwareProfile}
-        onOpenUpdateModal={() => triggerUpdateCheckRef.current?.()}
-      />
-
-      {/* Main Full-Bleed Content Workspace */}
-      <main className="flex-1 overflow-y-auto px-8 py-6 relative z-10">
+      {/* Main Content Workspace: stable scrollbar gutter + overflow-x-hidden stops horizontal jump when scrolling/switching tabs */}
+      <main className="flex-1 overflow-y-scroll overflow-x-hidden [scrollbar-gutter:stable] px-8 py-6 relative z-10">
         {activeTab === "studio" && (
           <AudioStudio
             selectedDeviceId={selectedDeviceId}
@@ -464,28 +453,43 @@ export default function MainWindow() {
             error={error}
             onToggleDictation={handleToggleDictation}
             hardwareProfile={hardwareProfile}
-            activeModelName={activeModel?.name}
+            activeModel={activeModel}
+            translateToEnglish={translateToEnglish}
+            englishEnginePreference={englishEnginePreference}
+            globalShortcut={globalShortcut}
+            onToggleTranslate={setTranslateToEnglish}
             onNavigateHistory={() => setActiveTab("history")}
-            onNavigateModels={() => setActiveTab("models")}
+            onNavigateEngines={() => {
+              setSettingsSection("engines");
+              setActiveTab("settings");
+            }}
+            onNavigateShortcut={() => {
+              setSettingsSection("system");
+              setActiveTab("settings");
+            }}
             liveText={liveText}
             sessionState={sessionState}
             onClearText={() => setLiveText("")}
           />
         )}
 
-        {activeTab === "models" && (
-          <ModelManager
-            models={models}
-            downloadProgressMap={downloadProgressMap}
-            onDownload={downloadModel}
-            onDelete={deleteModel}
-            onSetActive={setActiveModel}
-          />
-        )}
-
         {activeTab === "history" && <HistoryView />}
 
-        {activeTab === "vocabulary" && <VocabularyView />}
+        {activeTab === "settings" && (
+          <SettingsView
+            initialSection={settingsSection}
+            onSectionChange={setSettingsSection}
+            autostartEnabled={autostartEnabled}
+            onToggleAutostart={handleToggleAutostart}
+            hardwareProfile={hardwareProfile}
+            models={models}
+            downloadProgressMap={downloadProgressMap}
+            onDownloadModel={downloadModel}
+            onDeleteModel={deleteModel}
+            onSetActiveModel={setActiveModel}
+            onOpenUpdateModal={() => triggerUpdateCheckRef.current?.()}
+          />
+        )}
       </main>
     </div>
   );

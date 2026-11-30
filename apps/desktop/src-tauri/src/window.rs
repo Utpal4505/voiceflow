@@ -1,11 +1,23 @@
 use std::sync::Mutex;
 use crate::wake_word::WakeWordService;
+use crate::shortcut_config;
 
-#[derive(Default)]
 pub struct AppState {
     pub previous_hwnd: Mutex<Option<isize>>,
     pub server_process: Mutex<Option<std::process::Child>>,
     pub wake_word_service: Mutex<WakeWordService>,
+    pub active_shortcut: Mutex<String>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            previous_hwnd: Mutex::new(None),
+            server_process: Mutex::new(None),
+            wake_word_service: Mutex::new(WakeWordService::new()),
+            active_shortcut: Mutex::new(shortcut_config::load_saved_shortcut()),
+        }
+    }
 }
 
 #[cfg(target_os = "windows")]

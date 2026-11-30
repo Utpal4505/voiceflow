@@ -1,21 +1,23 @@
 use std::sync::Mutex;
 use tauri::{
-    menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItemBuilder, PredefinedMenuItem},
+    menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager,
 };
 
 static AUTOSTART_ITEM: Mutex<Option<CheckMenuItem<tauri::Wry>>> = Mutex::new(None);
+static TOGGLE_ITEM: Mutex<Option<MenuItem<tauri::Wry>>> = Mutex::new(None);
 
 pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let open_item = MenuItemBuilder::with_id("open", "Open VoiceFlow").build(app)?;
 
-    #[cfg(target_os = "macos")]
-    let toggle_label = "Toggle Dictation (Option+Space / Ctrl+Space)";
-    #[cfg(not(target_os = "macos"))]
-    let toggle_label = "Toggle Dictation (Ctrl+Space)";
+    let saved_shortcut = crate::shortcut_config::load_saved_shortcut();
+    let toggle_label = crate::shortcut_config::format_tray_label(&saved_shortcut);
 
     let toggle_item = MenuItemBuilder::with_id("toggle", toggle_label).build(app)?;
+    if let Ok(mut guard) = TOGGLE_ITEM.lock() {
+        *guard = Some(toggle_item.clone());
+    }
 
     let autostart_enabled = crate::autostart::is_autostart_enabled();
 
@@ -112,6 +114,14 @@ pub fn update_tray_autostart(_app: &AppHandle, enabled: bool) {
     if let Ok(guard) = AUTOSTART_ITEM.lock() {
         if let Some(item) = guard.as_ref() {
             let _ = item.set_checked(enabled);
+        }
+    }
+}
+
+pub fn update_tray_shortcut(shortcut: &str) {
+    if let Ok(guard) = TOGGLE_ITEM.lock() {
+        if let Some(item) = guard.as_ref() {
+            let _ = item.set_text(crate::shortcut_config::format_tray_label(shortcut));
         }
     }
 }

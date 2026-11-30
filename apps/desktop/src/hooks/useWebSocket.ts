@@ -19,6 +19,14 @@ export interface DownloadProgressPayload {
   total: number;
 }
 
+export interface StartSessionOptions {
+  modelId?: string;
+  enginePreference?: "auto" | "whisper";
+  language?: string;
+  translate?: boolean;
+  prompt?: string;
+}
+
 export function useWebSocket(serverUrl = "http://localhost:3001") {
   const [status, setStatus] = useState<ConnectionStatus>("connecting");
   const [sessionState, setSessionState] = useState<SessionState>("idle");
@@ -123,22 +131,39 @@ export function useWebSocket(serverUrl = "http://localhost:3001") {
     };
   }, [serverUrl]);
 
-  const startSession = useCallback((sessionId: string, modelId?: string) => {
-    console.log("[WebSocket] startSession invoked with sessionId:", sessionId, "modelId:", modelId);
-    if (!socketRef.current?.connected) {
-      setSessionError("VoiceFlow Engine (:3001) is not connected");
-      setSessionState("error");
-      return;
-    }
-    setSessionState("recording");
-    setTranscript(null);
-    setSessionError(null);
-    socketRef.current.emit("session_start", {
-      sessionId,
-      modelId,
-      sampleRate: 16000,
-    });
-  }, []);
+  const startSession = useCallback(
+    (sessionId: string, optionsOrModelId?: string | StartSessionOptions) => {
+      const opts: StartSessionOptions =
+        typeof optionsOrModelId === "string"
+          ? { modelId: optionsOrModelId }
+          : optionsOrModelId || {};
+
+      console.log(
+        "[WebSocket] startSession invoked with sessionId:",
+        sessionId,
+        "options:",
+        opts
+      );
+      if (!socketRef.current?.connected) {
+        setSessionError("VoiceFlow Engine (:3001) is not connected");
+        setSessionState("error");
+        return;
+      }
+      setSessionState("recording");
+      setTranscript(null);
+      setSessionError(null);
+      socketRef.current.emit("session_start", {
+        sessionId,
+        modelId: opts.modelId,
+        enginePreference: opts.enginePreference,
+        sampleRate: 16000,
+        language: opts.language,
+        translate: opts.translate,
+        prompt: opts.prompt,
+      });
+    },
+    []
+  );
 
   const sendAudioChunk = useCallback(
     (sessionId: string, seq: number, buffer: ArrayBuffer) => {

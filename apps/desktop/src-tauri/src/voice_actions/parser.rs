@@ -107,6 +107,28 @@ pub fn parse_voice_command(raw_text: &str) -> Option<ActionIntent> {
         return None;
     }
 
+    // 0. System Power / Lock Screen Intents (exact standalone phrases only)
+    let lock_candidate = text
+        .strip_prefix("hey,")
+        .or_else(|| text.strip_prefix("hey "))
+        .map(str::trim)
+        .unwrap_or(&text);
+
+    if matches!(
+        lock_candidate,
+        "lock screen"
+            | "lock the screen"
+            | "lock my screen"
+            | "lock computer"
+            | "lock the computer"
+            | "lock my computer"
+            | "lock pc"
+            | "lock my pc"
+            | "lock windows"
+    ) {
+        return Some(ActionIntent::LockScreen);
+    }
+
     // 1. Search Intents
     // Pattern A: "search [provider] for [query]"
     let search_providers = [
@@ -395,10 +417,27 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_lock_screen() {
+        assert_eq!(parse_voice_command("lock screen"), Some(ActionIntent::LockScreen));
+        assert_eq!(parse_voice_command("Hey, lock my screen."), Some(ActionIntent::LockScreen));
+        assert_eq!(
+            parse_voice_command("Hey VoiceFlow, lock the screen!"),
+            Some(ActionIntent::LockScreen)
+        );
+        assert_eq!(parse_voice_command("hey lock my pc"), Some(ActionIntent::LockScreen));
+
+        // Verify JSON roundtrip with adjacent tagging
+        let json = serde_json::to_string(&ActionIntent::LockScreen).unwrap();
+        let parsed: ActionIntent = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed, ActionIntent::LockScreen);
+    }
+
+    #[test]
     fn test_non_action_dictation() {
         // Plain speech should NOT be intercepted as an action
         assert_eq!(parse_voice_command("hello world"), None);
         assert_eq!(parse_voice_command("this is an open source project"), None);
         assert_eq!(parse_voice_command("I want to search my soul"), None);
+        assert_eq!(parse_voice_command("remember to lock the screen before leaving"), None);
     }
 }

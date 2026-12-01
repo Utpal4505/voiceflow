@@ -8,7 +8,7 @@ import { useWebSocket } from "../hooks/useWebSocket";
 import { useHistoryStore } from "../stores/historyStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import VoiceFlowLogo from "../components/common/VoiceFlowLogo";
-import { Mic, Check, AlertCircle, Loader2, Globe, Search, Sparkles } from "lucide-react";
+import { Mic, Check, AlertCircle, Loader2, Globe, Lock, Search, Sparkles } from "lucide-react";
 import {
   trackSpeechStarted,
   trackSpeechPassed,
@@ -27,7 +27,7 @@ export default function OverlayWindow() {
   const isWakeWordRef = useRef(false);
   const [executingAction, setExecutingAction] = useState<{
     label: string;
-    category: "app" | "web" | "search";
+    category: "app" | "web" | "search" | "system";
   } | null>(null);
 
   const { addHistoryItem } = useHistoryStore();
@@ -235,9 +235,12 @@ export default function OverlayWindow() {
             hasInsertedRef.current = true;
 
             let label = "Executing action…";
-            let category: "app" | "web" | "search" = "app";
+            let category: "app" | "web" | "search" | "system" = "app";
 
-            if (action.type === "OpenUrl") {
+            if (action.type === "LockScreen") {
+              label = "Locking screen…";
+              category = "system";
+            } else if (action.type === "OpenUrl") {
               label = `Opening ${action.payload.domain}…`;
               category = "web";
             } else if (action.type === "SearchWeb") {
@@ -249,6 +252,14 @@ export default function OverlayWindow() {
             }
 
             setExecutingAction({ label, category });
+
+            if (action.type === "LockScreen") {
+              setTimeout(async () => {
+                handleClose();
+                await invoke("execute_voice_action", { action }).catch(() => {});
+              }, 250);
+              return;
+            }
 
             // Execute action natively via Rust
             await invoke("execute_voice_action", { action });
@@ -545,6 +556,8 @@ export default function OverlayWindow() {
                 <Search className="h-3.5 w-3.5 text-white" />
               ) : executingAction.category === "web" ? (
                 <Globe className="h-3.5 w-3.5 text-white" />
+              ) : executingAction.category === "system" ? (
+                <Lock className="h-3.5 w-3.5 text-white" />
               ) : (
                 <Sparkles className="h-3.5 w-3.5 text-white" />
               )}

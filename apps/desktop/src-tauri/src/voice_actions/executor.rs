@@ -184,6 +184,57 @@ pub fn execute_intent(intent: ActionIntent) -> ActionResult {
                 },
             }
         }
+        ActionIntent::LockScreen => lock_screen(),
+    }
+}
+
+/// Locks the active OS workstation session immediately
+pub fn lock_screen() -> ActionResult {
+    println!("[VoiceAction Executor] Locking workstation screen...");
+
+    #[cfg(target_os = "windows")]
+    {
+        match Command::new("rundll32.exe")
+            .args(["user32.dll,LockWorkStation"])
+            .spawn()
+        {
+            Ok(_) => ActionResult {
+                success: true,
+                message: "Screen locked".to_string(),
+            },
+            Err(e) => ActionResult {
+                success: false,
+                message: format!("Failed to lock screen: {}", e),
+            },
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        match Command::new("pmset").args(["displaysleepnow"]).spawn() {
+            Ok(_) => ActionResult {
+                success: true,
+                message: "Screen locked".to_string(),
+            },
+            Err(e) => ActionResult {
+                success: false,
+                message: format!("Failed to lock screen: {}", e),
+            },
+        }
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    {
+        match Command::new("loginctl").arg("lock-session").spawn() {
+            Ok(_) => ActionResult {
+                success: true,
+                message: "Screen locked".to_string(),
+            },
+            Err(e) => ActionResult {
+                success: false,
+                message: format!("Failed to lock screen: {}", e),
+            },
+        }
     }
 }
 

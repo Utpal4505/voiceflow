@@ -687,7 +687,7 @@ export default function SettingsView({
                     <div>
                       <div className="text-sm font-medium text-white">Smart Voice Actions</div>
                       <p className="mt-0.5 text-xs text-slate-400">
-                        Run commands directly instead of pasting text when starting with open, launch, or search.
+                        Run commands directly instead of pasting text (e.g. open apps, search, or lock your screen).
                       </p>
                     </div>
                   </div>
@@ -701,7 +701,7 @@ export default function SettingsView({
                 {voiceActionsEnabled && (
                   <div className="pl-7 flex flex-wrap items-center gap-1.5 text-[11px]">
                     <span className="text-slate-500 mr-1">Try saying:</span>
-                    {["Open VS Code", "Open github dot com", "Search YouTube for lo-fi"].map((sample) => (
+                    {["Open VS Code", "Open github dot com", "Search YouTube for lo-fi", "Lock my screen"].map((sample) => (
                       <span
                         key={sample}
                         className="rounded-md border border-white/[0.08] bg-[#141414] px-2 py-0.5 text-slate-300"

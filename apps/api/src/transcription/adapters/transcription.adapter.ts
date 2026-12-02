@@ -9,7 +9,6 @@ export interface TranscriptionResult {
 
 export interface TranscriptionOptions {
   language?: string;
-  translate?: boolean;
   prompt?: string;
 }
 

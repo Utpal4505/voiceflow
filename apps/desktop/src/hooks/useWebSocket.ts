@@ -23,7 +23,6 @@ export interface StartSessionOptions {
   modelId?: string;
   enginePreference?: "auto" | "whisper";
   language?: string;
-  translate?: boolean;
   prompt?: string;
 }
 
@@ -158,7 +157,6 @@ export function useWebSocket(serverUrl = "http://localhost:3001") {
         enginePreference: opts.enginePreference,
         sampleRate: 16000,
         language: opts.language,
-        translate: opts.translate,
         prompt: opts.prompt,
       });
     },

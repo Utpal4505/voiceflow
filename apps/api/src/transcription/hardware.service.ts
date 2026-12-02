@@ -58,15 +58,15 @@ export class HardwareService {
 
     if (hasGpu && gpuName && hasCudaBinary) {
       engineTier = 'gpu-cuda';
-      recommendedModelId = 'base.en';
+      recommendedModelId = 'moonshine-small-streaming';
       statusLabel = `${gpuName} (CUDA Accelerated)`;
     } else if (logicalCores >= 6) {
       engineTier = 'cpu-avx2';
-      recommendedModelId = 'base.en-q5_0';
+      recommendedModelId = 'moonshine-small-streaming';
       statusLabel = `${shortCpu} (AVX2 Engine · ${optimalThreads} Threads)`;
     } else {
       engineTier = 'cpu-basic';
-      recommendedModelId = 'tiny.en';
+      recommendedModelId = 'moonshine-small-streaming';
       statusLabel = `CPU Engine (Power-Saving Mode)`;
     }
 

@@ -4,8 +4,6 @@ import { HistoryItem, useHistoryStore } from "../../stores/historyStore";
 import { useSettingsStore } from "../../stores/settingsStore";
 import { getShortcutDisplay } from "../../utils/platform";
 
-type ModeFilter = "all" | "en" | "translate";
-
 function getDayKey(timestamp: number): string {
   const date = new Date(timestamp);
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
@@ -39,7 +37,6 @@ export default function HistoryView() {
   const autoPasteEnabled = useSettingsStore((s) => s.autoPasteEnabled);
   const globalShortcut = useSettingsStore((s) => s.globalShortcut);
   const [searchTerm, setSearchTerm] = useState("");
-  const [modeFilter, setModeFilter] = useState<ModeFilter>("all");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [confirmingClear, setConfirmingClear] = useState(false);
@@ -53,12 +50,10 @@ export default function HistoryView() {
   const filteredHistory = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
     return history.filter((item) => {
-      if (modeFilter === "en" && item.mode !== "en") return false;
-      if (modeFilter === "translate" && item.mode !== "translate") return false;
       if (query && !item.text.toLowerCase().includes(query)) return false;
       return true;
     });
-  }, [history, searchTerm, modeFilter]);
+  }, [history, searchTerm]);
 
   const groupedDays = useMemo(() => {
     const groups: Array<{ key: string; label: string; items: HistoryItem[] }> = [];
@@ -108,8 +103,7 @@ export default function HistoryView() {
     if (filteredHistory.length === 0) return;
     const lines = filteredHistory.map((item) => {
       const dateStr = new Date(item.timestamp).toLocaleString();
-      const modeStr = item.mode === "translate" ? "[TR→EN]" : item.mode === "en" ? "[EN]" : "";
-      return `[${dateStr}] ${modeStr}\n${item.text}\n`;
+      return `[${dateStr}]\n${item.text}\n`;
     });
     const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -208,33 +202,6 @@ export default function HistoryView() {
               </button>
             )}
           </div>
-
-          <div
-            className="inline-flex items-center rounded-xl border border-white/[0.08] bg-[#141414] p-1 self-start sm:self-auto"
-            role="group"
-            aria-label="Filter history by speech mode"
-          >
-            {(
-              [
-                { id: "all", label: "All" },
-                { id: "en", label: "English (EN)" },
-                { id: "translate", label: "Translated (TR→EN)" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setModeFilter(tab.id)}
-                className={`rounded-lg px-3 py-1 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
-                  modeFilter === tab.id
-                    ? "bg-[#282828] text-white font-semibold border border-white/[0.12]"
-                    : "text-slate-400 hover:text-slate-200 border border-transparent"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 
@@ -243,19 +210,16 @@ export default function HistoryView() {
         <div className="rounded-xl border border-white/[0.07] bg-[#181818] p-12 text-center flex flex-col items-center justify-center gap-2">
           <FileText className="h-7 w-7 text-slate-600" />
           <span className="text-sm font-medium text-slate-200">
-            {searchTerm || modeFilter !== "all" ? "No matching transcripts" : "No dictations recorded yet"}
+            {searchTerm ? "No matching transcripts" : "No dictations recorded yet"}
           </span>
           <p className="text-xs text-slate-400 max-w-sm flex items-center justify-center gap-1.5 mt-1">
-            {searchTerm || modeFilter !== "all" ? (
+            {searchTerm ? (
               <button
                 type="button"
-                onClick={() => {
-                  setSearchTerm("");
-                  setModeFilter("all");
-                }}
+                onClick={() => setSearchTerm("")}
                 className="text-[#FF5722] hover:text-[#FF7A50] font-medium cursor-pointer"
               >
-                Reset filters
+                Clear search
               </button>
             ) : (
               <>
@@ -293,22 +257,11 @@ export default function HistoryView() {
                       key={item.id}
                       className="group flex items-start justify-between gap-4 px-4 py-3 hover:bg-white/[0.025] transition-colors"
                     >
-                      {/* Timestamp + Optional Mode Badge */}
-                      <div className="flex items-center gap-2 pt-0.5 shrink-0 w-32">
+                      {/* Timestamp */}
+                      <div className="flex items-center pt-0.5 shrink-0 w-20">
                         <span className="font-mono text-[11px] text-slate-500 tabular-nums">
                           {formatTime(item.timestamp)}
                         </span>
-                        {item.mode && (
-                          <span
-                            className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
-                              item.mode === "translate"
-                                ? "bg-[#FF5722]/15 text-[#FF7A50]"
-                                : "bg-white/[0.06] text-slate-300"
-                            }`}
-                          >
-                            {item.mode === "translate" ? "TR→EN" : "EN"}
-                          </span>
-                        )}
                       </div>
 
                       {/* Transcript Body */}

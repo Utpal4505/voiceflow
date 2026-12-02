@@ -8,7 +8,7 @@ import { useWebSocket } from "../hooks/useWebSocket";
 import { useHistoryStore } from "../stores/historyStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import VoiceFlowLogo from "../components/common/VoiceFlowLogo";
-import { Mic, Check, AlertCircle, Loader2, Globe, Search, Sparkles } from "lucide-react";
+import { Mic, Check, AlertCircle, Loader2, Globe, Lock, Search, Sparkles } from "lucide-react";
 import {
   trackSpeechStarted,
   trackSpeechPassed,
@@ -27,12 +27,11 @@ export default function OverlayWindow() {
   const isWakeWordRef = useRef(false);
   const [executingAction, setExecutingAction] = useState<{
     label: string;
-    category: "app" | "web" | "search";
+    category: "app" | "web" | "search" | "system";
   } | null>(null);
 
   const { addHistoryItem } = useHistoryStore();
-  const { initDeviceListener, translateToEnglish, setTranslateToEnglish, autoPasteEnabled } =
-    useSettingsStore();
+  const { initDeviceListener, autoPasteEnabled } = useSettingsStore();
 
   useEffect(() => {
     const unlisten = initDeviceListener();
@@ -236,9 +235,12 @@ export default function OverlayWindow() {
             hasInsertedRef.current = true;
 
             let label = "Executing action…";
-            let category: "app" | "web" | "search" = "app";
+            let category: "app" | "web" | "search" | "system" = "app";
 
-            if (action.type === "OpenUrl") {
+            if (action.type === "LockScreen") {
+              label = "Locking screen…";
+              category = "system";
+            } else if (action.type === "OpenUrl") {
               label = `Opening ${action.payload.domain}…`;
               category = "web";
             } else if (action.type === "SearchWeb") {
@@ -250,6 +252,14 @@ export default function OverlayWindow() {
             }
 
             setExecutingAction({ label, category });
+
+            if (action.type === "LockScreen") {
+              setTimeout(async () => {
+                handleClose();
+                await invoke("execute_voice_action", { action }).catch(() => {});
+              }, 250);
+              return;
+            }
 
             // Execute action natively via Rust
             await invoke("execute_voice_action", { action });
@@ -267,14 +277,14 @@ export default function OverlayWindow() {
       }
 
       hasInsertedRef.current = true;
-      const { translateToEnglish: isTranslateMode, autoPasteEnabled } = useSettingsStore.getState();
+      const { autoPasteEnabled } = useSettingsStore.getState();
 
       // Add to local history log
       addHistoryItem({
         text: processedText,
         timestamp: Date.now(),
         durationMs: Date.now() - (startTimeRef.current || Date.now()),
-        mode: isTranslateMode ? "translate" : "en",
+        mode: "en",
         modelId: transcript?.metrics?.modelId,
       });
 
@@ -363,7 +373,7 @@ export default function OverlayWindow() {
     lastTranscriptLenRef.current = 0;
     setCountdownSeconds(null);
 
-    const { translateToEnglish, englishEnginePreference } = useSettingsStore.getState();
+    const { englishEnginePreference } = useSettingsStore.getState();
 
     const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
     trackSpeechStarted({
@@ -387,7 +397,6 @@ export default function OverlayWindow() {
     }
 
     startSession(sessionId, {
-      translate: translateToEnglish,
       enginePreference: englishEnginePreference,
     });
 
@@ -547,6 +556,8 @@ export default function OverlayWindow() {
                 <Search className="h-3.5 w-3.5 text-white" />
               ) : executingAction.category === "web" ? (
                 <Globe className="h-3.5 w-3.5 text-white" />
+              ) : executingAction.category === "system" ? (
+                <Lock className="h-3.5 w-3.5 text-white" />
               ) : (
                 <Sparkles className="h-3.5 w-3.5 text-white" />
               )}
@@ -595,9 +606,7 @@ export default function OverlayWindow() {
                   {executingAction.label}
                 </span>
               ) : sessionState === "processing" ? (
-                <span className="text-[#FF8A65] font-semibold">
-                  {translateToEnglish ? "Translating to English…" : "Transcribing…"}
-                </span>
+                <span className="text-[#FF8A65] font-semibold">Transcribing…</span>
               ) : sessionState === "done" ? (
                 <span className="text-[#10B981] font-semibold">
                   {transcript?.text
@@ -631,31 +640,8 @@ export default function OverlayWindow() {
           </div>
         </div>
 
-        {/* Tactile Keycap Actions & Language Mode */}
+        {/* Tactile Keycap Actions */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            onClick={() => setTranslateToEnglish(!translateToEnglish)}
-            className={`rounded px-2 py-0.5 text-[10px] font-mono font-semibold transition cursor-pointer flex items-center gap-1 ${
-              translateToEnglish
-                ? "bg-purple-500/25 border border-purple-500/40 text-purple-200 hover:bg-purple-500/35 shadow-sm"
-                : "bg-white/[0.06] border border-white/[0.1] text-slate-300 hover:bg-white/[0.1]"
-            }`}
-            title={
-              translateToEnglish
-                ? "Universal Translation Mode Active: Speak in Hindi, Telugu, Tamil, etc. -> Types clean English (Whisper Multilingual). Click to switch to Direct English Dictation."
-                : "English Dictation Active (Moonshine Streaming). Click to switch to Universal Translation (Any Language -> English via Whisper)."
-            }
-          >
-            {translateToEnglish ? (
-              <>
-                <Globe className="h-2.5 w-2.5 text-purple-300" />
-                <span>TR→EN</span>
-              </>
-            ) : (
-              <span>EN</span>
-            )}
-          </button>
-
           {sessionState === "recording" && (
             <>
               <button

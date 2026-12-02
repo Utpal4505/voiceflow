@@ -197,7 +197,6 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
       const text = await new Promise<string>((resolve, reject) => {
         let isSettled = false;
         const threadCount = (profile?.optimalThreads ?? Math.min(8, os.cpus().length || 4)).toString();
-        const isMultilingual = !modelId.endsWith('.en') && !modelId.includes('.en-');
 
         const args = [
           '-m', modelPath,
@@ -214,17 +213,8 @@ export class WhisperCliAdapter implements ITranscriptionAdapter {
           '-sns',
         ];
 
-        // Language selection & translation:
-        // In Universal Translation mode, Whisper auto-detects input language and directly translates to English
-        if (options?.translate) {
-          args.push('-l', 'auto', '-tr');
-        } else if (options?.language && options.language !== 'auto') {
-          args.push('-l', options.language);
-        } else if (isMultilingual) {
-          args.push('-l', 'auto');
-        } else {
-          args.push('-l', 'en');
-        }
+        // English-only dictation (avoids CPU-heavy multilingual auto-detection and phantom foreign text)
+        args.push('-l', options?.language && options.language !== 'auto' ? options.language : 'en');
 
         // Clean Prompt conditioning (no hardcoded carrier sentence contamination)
         if (options?.prompt && options.prompt.trim().length > 0) {

@@ -12,8 +12,6 @@ import {
   Keyboard,
   ExternalLink,
   RefreshCw,
-  Globe,
-  Zap,
 } from "lucide-react";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -35,10 +33,8 @@ interface Props {
   onToggleDictation: () => void;
   hardwareProfile: any;
   activeModel?: ModelInfo;
-  translateToEnglish: boolean;
   englishEnginePreference: EnglishEnginePreference;
   globalShortcut: string;
-  onToggleTranslate: (enabled: boolean) => void;
   onNavigateHistory?: () => void;
   onNavigateEngines?: () => void;
   onNavigateShortcut?: () => void;
@@ -56,11 +52,8 @@ export default function AudioStudio({
   isSilent,
   error,
   onToggleDictation,
-  activeModel,
-  translateToEnglish,
   englishEnginePreference,
   globalShortcut,
-  onToggleTranslate,
   onNavigateHistory,
   onNavigateEngines,
   onNavigateShortcut,
@@ -129,9 +122,7 @@ export default function AudioStudio({
                 {isRecording
                   ? "Dictation in Progress..."
                   : sessionState === "processing"
-                  ? translateToEnglish
-                    ? "Translating to English..."
-                    : "Transcribing..."
+                  ? "Transcribing..."
                   : "Voice Dictation Pad"}
               </span>
               <span className="rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] text-slate-400">
@@ -140,35 +131,6 @@ export default function AudioStudio({
             </div>
 
             <div className="flex items-center gap-2">
-              {/* Dual-Engine Mode Toggle */}
-              <div className="inline-flex items-center rounded-lg border border-white/[0.08] bg-[#141414] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => onToggleTranslate(false)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[10px] font-semibold transition cursor-pointer ${
-                    !translateToEnglish
-                      ? "bg-[#FF5722]/20 text-[#FF7A50] border border-[#FF5722]/40"
-                      : "text-slate-400 hover:text-slate-200 border border-transparent"
-                  }`}
-                  title="Direct English dictation via Moonshine v2 Streaming"
-                >
-                  <Zap className="h-2.5 w-2.5" />
-                  <span>EN</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleTranslate(true)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 font-mono text-[10px] font-semibold transition cursor-pointer ${
-                    translateToEnglish
-                      ? "bg-[#FF5722]/20 text-[#FF7A50] border border-[#FF5722]/40"
-                      : "text-slate-400 hover:text-slate-200 border border-transparent"
-                  }`}
-                  title="Speak Hindi, Telugu, Tamil, etc. → Translates directly to English via Whisper"
-                >
-                  <Globe className="h-2.5 w-2.5" />
-                  <span>TR→EN</span>
-                </button>
-              </div>
               {liveText && (
                 <>
                   <button
@@ -352,19 +314,12 @@ export default function AudioStudio({
                   className="surface-card-hover rounded-lg border border-white/[0.04] bg-[#141414] p-3 flex flex-col gap-1.5 transition"
                 >
                   <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-slate-500">
-                        {new Date(item.timestamp).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </span>
-                      {item.mode && (
-                        <span className="rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[9px] text-slate-300">
-                          {item.mode === "translate" ? "TR→EN" : "EN"}
-                        </span>
-                      )}
-                    </div>
+                    <span className="font-mono text-slate-500">
+                      {new Date(item.timestamp).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
                     <div className="flex items-center gap-2">
                       <span className="text-slate-500">{item.wordCount} words</span>
                       <button
@@ -492,55 +447,39 @@ export default function AudioStudio({
                 )
               ) : (
                 <span className="text-slate-500">
-                  {translateToEnglish
-                    ? "Ready. Speak in any language to translate locally into English."
-                    : "Ready. Speak in English for real-time local streaming dictation."}
+                  Ready. Speak in English for real-time local dictation.
                 </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* Active Dual-Engine Route Card */}
+        {/* Active Speech Engine Route Card */}
         <div
           onClick={onNavigateEngines}
           className="surface-card surface-card-hover rounded-2xl p-5 flex items-center justify-between cursor-pointer transition"
-          title="Configure speech engines in Settings"
+          title="Configure speech engine in Settings"
         >
           <div className="flex items-center gap-3.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF5722]/15 text-[#FF5722] border border-[#FF5722]/25 shadow-sm shadow-[#FF5722]/20">
               <Sparkles className="h-5 w-5" />
             </div>
             <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-slate-400">
-                {translateToEnglish
-                  ? "Translation engine"
-                  : englishEnginePreference === "whisper"
-                  ? "English Whisper engine"
-                  : "English streaming engine"}
-              </span>
+              <span className="text-[11px] font-medium text-slate-400">Speech Engine</span>
               <span className="text-sm font-semibold text-white">
-                {translateToEnglish
-                  ? activeModel && activeModel.languages === "multilingual"
-                    ? `Whisper ${activeModel.name}`
-                    : "Whisper Base (Multilingual)"
-                  : englishEnginePreference === "whisper"
-                  ? activeModel && activeModel.id !== "moonshine-small-streaming"
-                    ? `Whisper ${activeModel.name}`
-                    : "Whisper (Installed model)"
-                  : "Moonshine v2 Small"}
+                {englishEnginePreference === "whisper"
+                  ? "Whisper Small (English)"
+                  : "Moonshine v2 (Streaming)"}
               </span>
               <span className="text-[11px] text-slate-500">
-                {translateToEnglish
-                  ? "Auto-detect any language into fluent English"
-                  : englishEnginePreference === "whisper"
-                  ? "Whisper-only override active for English dictation"
-                  : "135 MB · Real-time word-by-word streaming"}
+                {englishEnginePreference === "whisper"
+                  ? "High-accuracy English mode · Whisper CPU inference"
+                  : "165 MB · Real-time word-by-word streaming"}
               </span>
             </div>
           </div>
 
-          <span className="text-xs text-[#FF5722] font-semibold">Configure</span>
+          <span className="text-xs text-[#FF5722] font-semibold">Switch</span>
         </div>
 
         {/* Global Typing Shortcut Card */}

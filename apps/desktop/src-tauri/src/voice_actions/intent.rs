@@ -17,6 +17,7 @@ pub enum ActionIntent {
         query: String,
         url: String,
     },
+    LockScreen,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

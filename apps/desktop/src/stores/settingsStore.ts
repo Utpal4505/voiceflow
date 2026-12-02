@@ -30,7 +30,6 @@ interface SettingsState {
   wakeWordSensitivity: number;
   enrollmentInfo: EnrollmentInfo;
   voiceActionsEnabled: boolean;
-  translateToEnglish: boolean;
   englishEnginePreference: EnglishEnginePreference;
   globalShortcut: string;
   autoSubmitDelayMs: number;
@@ -42,7 +41,6 @@ interface SettingsState {
   setWakeWordPhrase: (phrase: WakeWordPhrase) => Promise<void>;
   setWakeWordSensitivity: (sensitivity: number) => Promise<void>;
   setVoiceActionsEnabled: (enabled: boolean) => void;
-  setTranslateToEnglish: (enabled: boolean) => void;
   setEnglishEnginePreference: (pref: EnglishEnginePreference) => void;
   setGlobalShortcut: (shortcut: string) => Promise<string>;
   setAutoSubmitDelayMs: (delayMs: number) => void;
@@ -58,7 +56,6 @@ const STORAGE_KEY_WW_ENABLED = "voiceflow_wakeword_enabled";
 const STORAGE_KEY_WW_PHRASE = "voiceflow_wakeword_phrase";
 const STORAGE_KEY_WW_SENSITIVITY = "voiceflow_wakeword_sensitivity";
 const STORAGE_KEY_VOICE_ACTIONS = "voiceflow_voice_actions_enabled";
-const STORAGE_KEY_TRANSLATE = "voiceflow_translate_to_english";
 const STORAGE_KEY_ENGLISH_ENGINE = "voiceflow_english_engine";
 const STORAGE_KEY_SHORTCUT = "voiceflow_global_shortcut";
 const STORAGE_KEY_SUBMIT_DELAY = "voiceflow_auto_submit_delay_ms";
@@ -165,12 +162,6 @@ function startGlobalDeviceMonitoring() {
       }
     }).catch(() => {});
 
-    listen<{ enabled: boolean }>("settings:translate-changed", (event) => {
-      if (typeof event.payload?.enabled === "boolean") {
-        useSettingsStore.setState({ translateToEnglish: event.payload.enabled });
-      }
-    }).catch(() => {});
-
     listen<{ preference: EnglishEnginePreference }>("settings:english-engine-changed", (event) => {
       const pref = event.payload?.preference;
       if (pref === "auto" || pref === "whisper") {
@@ -224,7 +215,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   wakeWordPhrase: initialWw.phrase,
   wakeWordSensitivity: initialWw.sensitivity,
   voiceActionsEnabled: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_VOICE_ACTIONS) !== "false" : true,
-  translateToEnglish: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_TRANSLATE) === "true" : false,
   englishEnginePreference: loadInitialEnglishEngine(),
   globalShortcut: loadInitialShortcut(),
   autoSubmitDelayMs: loadInitialSubmitDelay(),
@@ -256,16 +246,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     set({ voiceActionsEnabled: enabled });
     try {
       emit("settings:voice-actions-changed", { enabled }).catch(() => {});
-    } catch {
-      // In browser preview
-    }
-  },
-
-  setTranslateToEnglish: (enabled: boolean) => {
-    localStorage.setItem(STORAGE_KEY_TRANSLATE, String(enabled));
-    set({ translateToEnglish: enabled });
-    try {
-      emit("settings:translate-changed", { enabled }).catch(() => {});
     } catch {
       // In browser preview
     }

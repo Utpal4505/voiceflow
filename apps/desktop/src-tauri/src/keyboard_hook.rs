@@ -292,6 +292,7 @@ unsafe extern "system" fn low_level_keyboard_proc(
                 if vk == VK_ESCAPE {
                     println!("[KeyboardHook] VK_ESCAPE intercepted while overlay active! Hiding overlay and restoring focus");
                     set_overlay_active(false);
+                    crate::media_ducking::restore_sessions();
                     if let Some(app) = APP_HANDLE.get() {
                         let app_clone = app.clone();
                         std::thread::spawn(move || {

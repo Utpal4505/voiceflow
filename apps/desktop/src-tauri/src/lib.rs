@@ -1,6 +1,8 @@
 pub mod autostart;
 pub mod context;
 pub mod insertion;
+pub mod media_ducking;
+pub mod overlay_position;
 pub mod quiet_apps;
 pub mod shortcut_config;
 pub mod window;
@@ -12,7 +14,11 @@ pub mod wake_word;
 pub mod voice_actions;
 
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{AppHandle, Emitter, Manager};
+
+static PREVIEW_TOKEN: AtomicU64 = AtomicU64::new(0);
+static PREVIEW_ACTIVE: AtomicBool = AtomicBool::new(false);
 use tauri_plugin_clipboard_manager::ClipboardExt;
 #[allow(unused_imports)]
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
@@ -174,9 +180,10 @@ fn toggle_overlay(app: AppHandle) {
         let is_visible = is_overlay_window_visible(&overlay);
         println!("[Rust Overlay] toggle_overlay called. is_visible: {}", is_visible);
 
-        if is_visible {
+        if is_visible && !PREVIEW_ACTIVE.load(Ordering::SeqCst) {
             #[cfg(target_os = "windows")]
             keyboard_hook::set_hook_active(false);
+            media_ducking::restore_sessions();
             hide_overlay_window(&overlay);
             let state = app.state::<AppState>();
             if let Ok(mut guard) = state.previous_hwnd.lock() {
@@ -190,6 +197,8 @@ fn toggle_overlay(app: AppHandle) {
             let _ = overlay.emit("overlay:toggle", ());
             let _ = app.emit("overlay:toggle", ());
         } else {
+            PREVIEW_ACTIVE.store(false, Ordering::SeqCst);
+            PREVIEW_TOKEN.fetch_add(1, Ordering::SeqCst);
             let state = app.state::<AppState>();
             let current_hwnd = get_foreground_window();
             if quiet_apps::evaluate_foreground_hwnd(&app, current_hwnd.unwrap_or(0)).paused {
@@ -211,9 +220,10 @@ fn toggle_overlay(app: AppHandle) {
                 }
             }
 
+            media_ducking::duck_active_sessions();
             #[cfg(target_os = "windows")]
             keyboard_hook::set_hook_active(true);
-            overlay.center().ok();
+            overlay_position::position_overlay_window(&app, &overlay, current_hwnd, None);
 
             show_overlay_window(&overlay);
 
@@ -228,6 +238,8 @@ fn toggle_overlay(app: AppHandle) {
 #[tauri::command]
 fn show_overlay(app: AppHandle) {
     println!("[Rust Overlay] show_overlay command called");
+    PREVIEW_ACTIVE.store(false, Ordering::SeqCst);
+    PREVIEW_TOKEN.fetch_add(1, Ordering::SeqCst);
     let current_hwnd = get_foreground_window();
     if quiet_apps::evaluate_foreground_hwnd(&app, current_hwnd.unwrap_or(0)).paused {
         println!("[Rust Overlay] Auto-paused in quiet/proctored app; skipping show_overlay");
@@ -251,9 +263,10 @@ fn show_overlay(app: AppHandle) {
             }
         }
 
+        media_ducking::duck_active_sessions();
         #[cfg(target_os = "windows")]
         keyboard_hook::set_hook_active(true);
-        overlay.center().ok();
+        overlay_position::position_overlay_window(&app, &overlay, current_hwnd, None);
 
         show_overlay_window(&overlay);
 
@@ -265,8 +278,11 @@ fn show_overlay(app: AppHandle) {
 #[tauri::command]
 fn hide_overlay(app: AppHandle) {
     println!("[Rust Overlay] hide_overlay command called");
+    PREVIEW_ACTIVE.store(false, Ordering::SeqCst);
+    PREVIEW_TOKEN.fetch_add(1, Ordering::SeqCst);
     #[cfg(target_os = "windows")]
     keyboard_hook::set_hook_active(false);
+    media_ducking::restore_sessions();
 
     if let Some(overlay) = app.get_webview_window("overlay") {
         hide_overlay_window(&overlay);
@@ -313,6 +329,60 @@ fn set_quiet_apps_config(
 #[tauri::command]
 fn get_auto_pause_status() -> quiet_apps::AutoPauseStatus {
     quiet_apps::get_status()
+}
+
+#[tauri::command]
+fn get_overlay_position() -> String {
+    overlay_position::get_position()
+}
+
+#[tauri::command]
+fn set_overlay_position(app: AppHandle, position: String) -> Result<String, String> {
+    let saved = overlay_position::set_position(&position)?;
+    let _ = app.emit("settings:overlay-position-changed", &saved);
+    Ok(saved)
+}
+
+#[tauri::command]
+fn preview_overlay_position(app: AppHandle, position: String) {
+    #[cfg(target_os = "windows")]
+    if keyboard_hook::is_overlay_active() {
+        return;
+    }
+
+    let normalized = overlay_position::normalize_position(&position).to_string();
+    let token = PREVIEW_TOKEN.fetch_add(1, Ordering::SeqCst) + 1;
+    PREVIEW_ACTIVE.store(true, Ordering::SeqCst);
+
+    if let Some(overlay) = app.get_webview_window("overlay") {
+        let fg_hwnd = get_foreground_window();
+        overlay_position::position_overlay_window(&app, &overlay, fg_hwnd, Some(&normalized));
+        show_overlay_window(&overlay);
+        let _ = overlay.emit("overlay:preview", &normalized);
+    }
+
+    let app_clone = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(2200));
+        if PREVIEW_TOKEN.load(Ordering::SeqCst) == token && PREVIEW_ACTIVE.swap(false, Ordering::SeqCst) {
+            if let Some(overlay) = app_clone.get_webview_window("overlay") {
+                hide_overlay_window(&overlay);
+                let _ = overlay.emit("overlay:hide", ());
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn get_media_ducking_mode() -> String {
+    media_ducking::get_mode()
+}
+
+#[tauri::command]
+fn set_media_ducking_mode(app: AppHandle, mode: String) -> Result<String, String> {
+    let saved = media_ducking::set_mode(&mode)?;
+    let _ = app.emit("settings:media-ducking-changed", &saved);
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -460,6 +530,7 @@ fn insert_text(app: AppHandle, text: String) -> Result<(), String> {
     println!("[Rust Insert] insert_text command called. Text length: {}", text.len());
     #[cfg(target_os = "windows")]
     keyboard_hook::set_hook_active(false);
+    media_ducking::restore_sessions();
     let state = app.state::<AppState>();
     let previous_hwnd = {
         let mut guard = state.previous_hwnd.lock().map_err(|e| e.to_string())?;
@@ -706,12 +777,18 @@ pub fn run() {
             set_shortcut_recording_paused,
             get_quiet_apps_config,
             set_quiet_apps_config,
-            get_auto_pause_status
+            get_auto_pause_status,
+            get_overlay_position,
+            set_overlay_position,
+            preview_overlay_position,
+            get_media_ducking_mode,
+            set_media_ducking_mode
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
         .run(|app_handle, event| {
             if let tauri::RunEvent::Exit = event {
+                media_ducking::shutdown_and_restore();
                 let state = app_handle.state::<AppState>();
                 if let Ok(mut service) = state.wake_word_service.lock() {
                     service.stop_listening();

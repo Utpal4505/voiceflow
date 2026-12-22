@@ -229,6 +229,7 @@ fn apply_status(app: &AppHandle, next_status: AutoPauseStatus) -> AutoPauseStatu
             }
             #[cfg(target_os = "windows")]
             crate::keyboard_hook::set_hook_active(false);
+            crate::media_ducking::restore_sessions();
             if let Some(overlay) = app.get_webview_window("overlay") {
                 if crate::is_overlay_window_visible(&overlay) {
                     crate::hide_overlay_window(&overlay);

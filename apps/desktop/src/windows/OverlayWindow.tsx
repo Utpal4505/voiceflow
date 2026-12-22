@@ -31,6 +31,7 @@ export default function OverlayWindow() {
     category: "app" | "web" | "search" | "system";
   } | null>(null);
   const [activeModeLabel, setActiveModeLabel] = useState<string | null>(null);
+  const [previewPosition, setPreviewPosition] = useState<string | null>(null);
 
   const { addHistoryItem } = useHistoryStore();
   const { initDeviceListener, autoPasteEnabled } = useSettingsStore();
@@ -201,6 +202,7 @@ export default function OverlayWindow() {
     setCountdownSeconds(null);
     setExecutingAction(null);
     setActiveModeLabel(null);
+    setPreviewPosition(null);
   }, [cancelSession, stopRecording]);
 
   const cleanupStateRef = useRef(cleanupState);
@@ -527,6 +529,7 @@ export default function OverlayWindow() {
     let unlistenSubmit: (() => void) | undefined;
     let unlistenHide: (() => void) | undefined;
     let unlistenWakeWord: (() => void) | undefined;
+    let unlistenPreview: (() => void) | undefined;
 
     async function registerTauriEvents() {
       try {
@@ -546,8 +549,13 @@ export default function OverlayWindow() {
 
         unlistenShow = await listen("overlay:show", () => {
           console.log("[Overlay] Event received: overlay:show");
+          setPreviewPosition(null);
           isWakeWordRef.current = false;
           handleStartRecordingRef.current();
+        });
+
+        unlistenPreview = await listen<string>("overlay:preview", (event) => {
+          setPreviewPosition(event.payload || "bottom-center");
         });
 
         unlistenSubmit = await listen("overlay:submit", () => {
@@ -579,6 +587,7 @@ export default function OverlayWindow() {
     return () => {
       unlistenWakeWord?.();
       unlistenShow?.();
+      unlistenPreview?.();
       unlistenSubmit?.();
       unlistenToggle?.();
       unlistenHide?.();
@@ -667,6 +676,15 @@ export default function OverlayWindow() {
                     ? "Mic blocked: Open Settings"
                     : sessionError || audioError || "Engine error"}
                 </button>
+              ) : previewPosition ? (
+                <span className="text-[#F4F4F6] font-medium">
+                  Position preview ·{" "}
+                  {previewPosition === "top-center"
+                    ? "Top Center"
+                    : previewPosition === "center"
+                    ? "Center"
+                    : "Bottom Center"}
+                </span>
               ) : transcript?.text ? (
                 <span className="text-[#F4F4F6] font-medium">{transcript.text}</span>
               ) : isSilent ? (

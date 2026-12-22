@@ -31,6 +31,19 @@ export async function getAudioInputDevices(): Promise<AudioDevice[]> {
   }));
 }
 
+export function isLoopbackAudioDevice(label?: string): boolean {
+  if (!label) return false;
+  const lower = label.toLowerCase();
+  return (
+    lower.includes("stereo mix") ||
+    lower.includes("what u hear") ||
+    lower.includes("wave out") ||
+    lower.includes("loopback") ||
+    lower.includes("vb-audio") ||
+    lower.includes("cable output")
+  );
+}
+
 export function onAudioDeviceChange(callback: () => void): () => void {
   if (!navigator.mediaDevices?.addEventListener) {
     return () => {};

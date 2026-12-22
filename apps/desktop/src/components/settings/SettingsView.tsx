@@ -26,13 +26,19 @@ import {
 } from "lucide-react";
 import { useAudio } from "../../hooks/useAudio";
 import { trackMicrophoneSettingsOpened, trackSettingsChanged } from "../../lib/telemetry";
-import { useSettingsStore, WakeWordPhrase } from "../../stores/settingsStore";
+import {
+  MediaDuckingMode,
+  useSettingsStore,
+  WakeWordPhrase,
+} from "../../stores/settingsStore";
+import { isLoopbackAudioDevice } from "../../utils/audioDevices";
 import {
   getDefaultShortcutString,
   getShortcutDisplay,
   isMac,
   keyboardEventToShortcutString,
 } from "../../utils/platform";
+import HudPositionPreview from "./HudPositionPreview";
 import VoiceCalibrationModal from "./VoiceCalibrationModal";
 
 export type SettingsSection =
@@ -208,11 +214,17 @@ export default function SettingsView({
     globalShortcut,
     autoSubmitDelayMs,
     autoPasteEnabled,
+    overlayPosition,
+    mediaDuckingMode,
+    voiceIsolationEnabled,
     setVoiceActionsEnabled,
     setEnglishEnginePreference,
     setGlobalShortcut,
     setAutoSubmitDelayMs,
     setAutoPasteEnabled,
+    setOverlayPosition,
+    setMediaDuckingMode,
+    setVoiceIsolationEnabled,
     setWakeWordEnabled,
     setWakeWordPhrase,
     setWakeWordSensitivity,
@@ -666,6 +678,74 @@ export default function SettingsView({
                   </select>
                   <Sliders className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                 </div>
+
+                {(() => {
+                  const selectedDev = availableDevices.find((d) => d.deviceId === selectedDeviceId);
+                  if (selectedDev && isLoopbackAudioDevice(selectedDev.label)) {
+                    return (
+                      <div className="rounded-[6px] border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-3 py-2 text-xs text-[#F59E0B] flex items-center gap-2">
+                        <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          &ldquo;{selectedDev.label}&rdquo; looks like a system audio loopback device and may capture laptop playback instead of your voice. Switch to a hardware microphone.
+                        </span>
+                      </div>
+                    );
+                  }
+                  return null;
+                })()}
+              </div>
+
+              {/* Speaker Bleed Protection (Media Ducking & Voice Isolation) */}
+              <div className="flex flex-col gap-3 p-4">
+                <div>
+                  <div className="text-sm font-medium text-white">Speaker bleed protection</div>
+                  <p className="mt-0.5 text-xs text-slate-400">
+                    Prevents videos or audio playing on laptop speakers from being captured instead of your microphone.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "mute", label: "Mute media", desc: "0% while dictating" },
+                      { id: "duck", label: "Lower media", desc: "Duck to 10%" },
+                      { id: "off", label: "Leave unchanged", desc: "No volume change" },
+                    ] as Array<{ id: MediaDuckingMode; label: string; desc: string }>
+                  ).map((opt) => {
+                    const active = mediaDuckingMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setMediaDuckingMode(opt.id)}
+                        className={`vf-instant rounded-[6px] border p-2.5 text-left cursor-pointer ${
+                          active
+                            ? "border-[#FF5722] bg-[#FF5722]/12 text-[#F4F4F6]"
+                            : "border-[#2A2A30] bg-[#111113] text-[#A1A1AA] hover:border-[#3B3B44]"
+                        }`}
+                      >
+                        <div className="text-xs font-semibold text-[#F4F4F6]">{opt.label}</div>
+                        <div className="mt-0.5 text-[11px] text-[#6E6E78]">{opt.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between gap-4 pt-1">
+                  <div>
+                    <div className="text-xs font-medium text-[#F4F4F6]">
+                      Voice isolation filter
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#6E6E78]">
+                      Applies an 85 Hz high-pass filter and prevents auto-gain from boosting distant room/speaker noise.
+                    </p>
+                  </div>
+                  <ToggleSwitch
+                    checked={voiceIsolationEnabled}
+                    onChange={() => setVoiceIsolationEnabled(!voiceIsolationEnabled)}
+                    label="Toggle voice isolation filter"
+                  />
+                </div>
               </div>
 
               <div className="flex flex-col gap-3 p-4">
@@ -1024,6 +1104,8 @@ export default function SettingsView({
 
                 <p className="pl-7 text-xs text-slate-400 leading-relaxed">{shortcut.description}</p>
               </div>
+
+              <HudPositionPreview value={overlayPosition} onChange={setOverlayPosition} />
             </div>
           </div>
         )}

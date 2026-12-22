@@ -13,6 +13,8 @@ import { getDefaultShortcutString } from "../utils/platform";
 
 export type WakeWordPhrase = "hey_voiceflow" | "hey_flow" | "both";
 export type EnglishEnginePreference = "auto" | "whisper";
+export type OverlayPosition = "top-center" | "center" | "bottom-center";
+export type MediaDuckingMode = "mute" | "duck" | "off";
 
 interface WakeWordConfig {
   enabled: boolean;
@@ -55,6 +57,9 @@ interface SettingsState {
   appModeRules: AppModeRule[];
   quietAppsConfig: QuietAppsConfig;
   autoPauseStatus: AutoPauseStatus;
+  overlayPosition: OverlayPosition;
+  mediaDuckingMode: MediaDuckingMode;
+  voiceIsolationEnabled: boolean;
 
   setSelectedDeviceId: (id: string) => void;
   setTelemetryEnabled: (enabled: boolean) => void;
@@ -74,6 +79,9 @@ interface SettingsState {
   setQuietAppsConfig: (partial: Partial<QuietAppsConfig>) => Promise<void>;
   addExcludedApp: (appName: string) => Promise<void>;
   removeExcludedApp: (appName: string) => Promise<void>;
+  setOverlayPosition: (position: OverlayPosition) => Promise<void>;
+  setMediaDuckingMode: (mode: MediaDuckingMode) => Promise<void>;
+  setVoiceIsolationEnabled: (enabled: boolean) => void;
   refreshDevices: () => Promise<void>;
   refreshEnrollment: () => Promise<void>;
   resetEnrollment: (phrase: string) => Promise<void>;
@@ -91,6 +99,21 @@ const STORAGE_KEY_SUBMIT_DELAY = "voiceflow_auto_submit_delay_ms";
 const STORAGE_KEY_AUTO_PASTE = "voiceflow_auto_paste_enabled";
 const STORAGE_KEY_OUTPUT_CONFIG = "voiceflow_output_config";
 const STORAGE_KEY_APP_MODES = "voiceflow_app_mode_rules";
+const STORAGE_KEY_OVERLAY_POSITION = "voiceflow_overlay_position";
+const STORAGE_KEY_MEDIA_DUCKING = "voiceflow_media_ducking_mode";
+const STORAGE_KEY_VOICE_ISOLATION = "voiceflow_voice_isolation";
+
+function loadInitialOverlayPosition(): OverlayPosition {
+  if (typeof window === "undefined") return "bottom-center";
+  const raw = localStorage.getItem(STORAGE_KEY_OVERLAY_POSITION);
+  return raw === "top-center" || raw === "center" ? raw : "bottom-center";
+}
+
+function loadInitialMediaDucking(): MediaDuckingMode {
+  if (typeof window === "undefined") return "mute";
+  const raw = localStorage.getItem(STORAGE_KEY_MEDIA_DUCKING);
+  return raw === "duck" || raw === "off" ? raw : "mute";
+}
 
 function loadInitialOutputConfig(): OutputCleanupConfig {
   if (typeof window === "undefined") return DEFAULT_OUTPUT_CLEANUP_CONFIG;
@@ -203,6 +226,24 @@ function startGlobalDeviceMonitoring() {
     })
     .catch(() => {});
 
+  invoke<string>("get_overlay_position")
+    .then((pos) => {
+      if (pos === "top-center" || pos === "center" || pos === "bottom-center") {
+        localStorage.setItem(STORAGE_KEY_OVERLAY_POSITION, pos);
+        useSettingsStore.setState({ overlayPosition: pos });
+      }
+    })
+    .catch(() => {});
+
+  invoke<string>("get_media_ducking_mode")
+    .then((mode) => {
+      if (mode === "mute" || mode === "duck" || mode === "off") {
+        localStorage.setItem(STORAGE_KEY_MEDIA_DUCKING, mode);
+        useSettingsStore.setState({ mediaDuckingMode: mode });
+      }
+    })
+    .catch(() => {});
+
   // 3. Hardware change listener (Bluetooth connects/disconnects, USB mics)
   onAudioDeviceChange(() => {
     console.log("[SettingsStore] Audio hardware change detected, refreshing devices...");
@@ -291,6 +332,29 @@ function startGlobalDeviceMonitoring() {
       }
     }).catch(() => {});
 
+    listen<OverlayPosition>("settings:overlay-position-changed", (event) => {
+      const pos = event.payload;
+      if (pos === "top-center" || pos === "center" || pos === "bottom-center") {
+        localStorage.setItem(STORAGE_KEY_OVERLAY_POSITION, pos);
+        useSettingsStore.setState({ overlayPosition: pos });
+      }
+    }).catch(() => {});
+
+    listen<MediaDuckingMode>("settings:media-ducking-changed", (event) => {
+      const mode = event.payload;
+      if (mode === "mute" || mode === "duck" || mode === "off") {
+        localStorage.setItem(STORAGE_KEY_MEDIA_DUCKING, mode);
+        useSettingsStore.setState({ mediaDuckingMode: mode });
+      }
+    }).catch(() => {});
+
+    listen<{ enabled: boolean }>("settings:voice-isolation-changed", (event) => {
+      if (typeof event.payload?.enabled === "boolean") {
+        localStorage.setItem(STORAGE_KEY_VOICE_ISOLATION, String(event.payload.enabled));
+        useSettingsStore.setState({ voiceIsolationEnabled: event.payload.enabled });
+      }
+    }).catch(() => {});
+
     listen("wake-word:calibration-complete", () => {
       console.log("[SettingsStore] Calibration complete event received, refreshing enrollment info");
       useSettingsStore.getState().refreshEnrollment();
@@ -332,6 +396,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     paused: false,
     reason: null,
   },
+  overlayPosition: loadInitialOverlayPosition(),
+  mediaDuckingMode: loadInitialMediaDucking(),
+  voiceIsolationEnabled:
+    typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_VOICE_ISOLATION) !== "false" : true,
   enrollmentInfo: {
     hasHeyVoiceflow: false,
     hasHeyFlow: false,
@@ -508,6 +576,50 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     await get().setQuietAppsConfig({
       excludedApps: current.excludedApps.filter((a) => a !== appName),
     });
+  },
+
+  setOverlayPosition: async (position: OverlayPosition) => {
+    localStorage.setItem(STORAGE_KEY_OVERLAY_POSITION, position);
+    set({ overlayPosition: position });
+    try {
+      const saved = await invoke<string>("set_overlay_position", { position });
+      if (saved === "top-center" || saved === "center" || saved === "bottom-center") {
+        set({ overlayPosition: saved });
+      }
+    } catch {
+      try {
+        emit("settings:overlay-position-changed", position).catch(() => {});
+      } catch {
+        // In browser preview
+      }
+    }
+  },
+
+  setMediaDuckingMode: async (mode: MediaDuckingMode) => {
+    localStorage.setItem(STORAGE_KEY_MEDIA_DUCKING, mode);
+    set({ mediaDuckingMode: mode });
+    try {
+      const saved = await invoke<string>("set_media_ducking_mode", { mode });
+      if (saved === "mute" || saved === "duck" || saved === "off") {
+        set({ mediaDuckingMode: saved });
+      }
+    } catch {
+      try {
+        emit("settings:media-ducking-changed", mode).catch(() => {});
+      } catch {
+        // In browser preview
+      }
+    }
+  },
+
+  setVoiceIsolationEnabled: (enabled: boolean) => {
+    localStorage.setItem(STORAGE_KEY_VOICE_ISOLATION, String(enabled));
+    set({ voiceIsolationEnabled: enabled });
+    try {
+      emit("settings:voice-isolation-changed", { enabled }).catch(() => {});
+    } catch {
+      // In browser preview
+    }
   },
 
   setWakeWordEnabled: async (enabled: boolean) => {

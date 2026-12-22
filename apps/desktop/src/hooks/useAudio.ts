@@ -11,6 +11,7 @@ export interface AudioCaptureState {
 
 export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: number) => void) {
   const selectedDeviceId = useSettingsStore((s) => s.selectedDeviceId);
+  const voiceIsolationEnabled = useSettingsStore((s) => s.voiceIsolationEnabled);
   const [isRecording, setIsRecording] = useState(false);
   const [volume, setVolume] = useState(0);
   const [isSilent, setIsSilent] = useState(false);
@@ -19,6 +20,7 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const activeDeviceIdRef = useRef<string | null>(null);
+  const activeVoiceIsolationRef = useRef<boolean | null>(null);
   const workletNodeRef = useRef<AudioWorkletNode | null>(null);
   const seqRef = useRef(0);
   const silentChunksCountRef = useRef(0);
@@ -50,6 +52,7 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
     }
 
     activeDeviceIdRef.current = null;
+    activeVoiceIsolationRef.current = null;
     setIsRecording(false);
     setVolume(0);
     setIsSilent(false);
@@ -65,7 +68,8 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
       workletNodeRef.current &&
       mediaStreamRef.current &&
       mediaStreamRef.current.active &&
-      activeDeviceIdRef.current === selectedDeviceId
+      activeDeviceIdRef.current === selectedDeviceId &&
+      activeVoiceIsolationRef.current === voiceIsolationEnabled
     ) {
       if (audioContextRef.current.state === "suspended") {
         await audioContextRef.current.resume();
@@ -82,6 +86,8 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
       console.log("[Audio] Requesting mic stream for deviceId:", selectedDeviceId);
       let stream: MediaStream | null = null;
 
+      const agcConstraint = !voiceIsolationEnabled;
+
       // 1. If a specific device is selected, attempt exact constraint
       if (selectedDeviceId && selectedDeviceId !== "default") {
         try {
@@ -92,7 +98,7 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
               sampleRate: 16000,
               echoCancellation: true,
               noiseSuppression: true,
-              autoGainControl: true,
+              autoGainControl: agcConstraint,
             },
           });
           console.log("[Audio] Acquired stream with exact deviceId constraint");
@@ -107,7 +113,7 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
                 sampleRate: 16000,
                 echoCancellation: true,
                 noiseSuppression: true,
-                autoGainControl: true,
+                autoGainControl: agcConstraint,
               },
             });
             console.log("[Audio] Acquired stream with ideal deviceId constraint");
@@ -137,7 +143,7 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
               sampleRate: 16000,
               echoCancellation: true,
               noiseSuppression: true,
-              autoGainControl: true,
+              autoGainControl: agcConstraint,
             },
           });
           console.log("[Audio] Acquired stream with default mic constraints");
@@ -153,6 +159,7 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
 
       const track = stream.getAudioTracks()[0];
       activeDeviceIdRef.current = selectedDeviceId;
+      activeVoiceIsolationRef.current = voiceIsolationEnabled;
       console.log(`[Audio] Connected mic track: "${track?.label}" (requested: ${selectedDeviceId}, settings:`, track?.getSettings(), `)`);
 
       if (track) {
@@ -198,7 +205,17 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
         }
       };
 
-      sourceNode.connect(workletNode);
+      if (voiceIsolationEnabled) {
+        // Attenuate low-frequency laptop speaker cabinet rumble (< 85 Hz) before PCM capture
+        const highpass = audioCtx.createBiquadFilter();
+        highpass.type = "highpass";
+        highpass.frequency.value = 85;
+        highpass.Q.value = 0.7;
+        sourceNode.connect(highpass);
+        highpass.connect(workletNode);
+      } else {
+        sourceNode.connect(workletNode);
+      }
       return workletNode;
     } catch (err: unknown) {
       destroyPipeline();
@@ -230,7 +247,7 @@ export function useAudio(onChunk?: (chunk: ArrayBuffer, seq: number, volume?: nu
 
       return null;
     }
-  }, [selectedDeviceId, destroyPipeline]);
+  }, [selectedDeviceId, voiceIsolationEnabled, destroyPipeline]);
 
   const stopRecording = useCallback(() => {
     if (workletNodeRef.current) {

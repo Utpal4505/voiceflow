@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { AppContextPayload, AppModeRule, OutputCleanupConfig } from '@voiceflow/contracts';
 
 export interface RecordingSession {
   id: string;
@@ -9,6 +10,9 @@ export interface RecordingSession {
   totalBytes: number;
   language?: string;
   prompt?: string;
+  outputConfig?: Partial<OutputCleanupConfig>;
+  appContext?: Partial<AppContextPayload>;
+  appModeRules?: AppModeRule[];
 }
 
 @Injectable()
@@ -20,7 +24,13 @@ export class SessionService {
     id: string,
     modelId = 'moonshine-small-streaming',
     sampleRate = 16000,
-    options?: { language?: string; prompt?: string },
+    options?: {
+      language?: string;
+      prompt?: string;
+      outputConfig?: Partial<OutputCleanupConfig>;
+      appContext?: Partial<AppContextPayload>;
+      appModeRules?: AppModeRule[];
+    },
   ): RecordingSession {
     const session: RecordingSession = {
       id,
@@ -31,6 +41,9 @@ export class SessionService {
       totalBytes: 0,
       language: options?.language,
       prompt: options?.prompt,
+      outputConfig: options?.outputConfig,
+      appContext: options?.appContext,
+      appModeRules: options?.appModeRules,
     };
 
     this.sessions.set(id, session);

@@ -68,7 +68,7 @@ Ready to run VoiceFlow on Windows 10 or 11 (64-bit)? Pick your preferred install
 | :--- | :--- | :--- | :--- |
 | **[VoiceFlow (Microsoft Store)](https://apps.microsoft.com/detail/9PGG99RDFKM7)** | Store (`9PGG99RDFKM7`) | Windows 10/11 | **Recommended.** Signed MSIX package with Store updates ([open in Store app](ms-windows-store://pdp/?productid=9PGG99RDFKM7)). |
 | **[VoiceFlow Installer](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow-Setup.exe)** | `.exe` (NSIS) | Windows 10/11 | Direct GitHub installer with cryptographic auto-updater. |
-| **[VoiceFlow Portable](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow_0.4.0_x64-setup.zip)** | `.zip` | Windows 10/11 | Compressed archive for manual installation. |
+| **[VoiceFlow Portable](https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow_0.5.0_x64-setup.zip)** | `.zip` | Windows 10/11 | Compressed archive for manual installation. |
 
 > [!NOTE]
 > **Windows SmartScreen Note (GitHub `.exe` only)**: Installing from the **Microsoft Store** avoids SmartScreen prompts automatically. If you use the direct GitHub `.exe` installer, Windows Defender SmartScreen may show an _"Unrecognized app"_ prompt because this open-source build does not use a paid EV code-signing certificate—click **"More info"** &rarr; **"Run anyway"**.

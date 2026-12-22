@@ -9,6 +9,7 @@ import { useHistoryStore } from "../stores/historyStore";
 import { useSettingsStore } from "../stores/settingsStore";
 import VoiceFlowLogo from "../components/common/VoiceFlowLogo";
 import { Mic, Check, AlertCircle, Loader2, Globe, Lock, Search, Sparkles } from "lucide-react";
+import { AppContextCategory } from "@voiceflow/contracts";
 import {
   trackSpeechStarted,
   trackSpeechPassed,
@@ -29,6 +30,8 @@ export default function OverlayWindow() {
     label: string;
     category: "app" | "web" | "search" | "system";
   } | null>(null);
+  const [activeModeLabel, setActiveModeLabel] = useState<string | null>(null);
+  const [previewPosition, setPreviewPosition] = useState<string | null>(null);
 
   const { addHistoryItem } = useHistoryStore();
   const { initDeviceListener, autoPasteEnabled } = useSettingsStore();
@@ -198,6 +201,8 @@ export default function OverlayWindow() {
     lastTranscriptLenRef.current = 0;
     setCountdownSeconds(null);
     setExecutingAction(null);
+    setActiveModeLabel(null);
+    setPreviewPosition(null);
   }, [cancelSession, stopRecording]);
 
   const cleanupStateRef = useRef(cleanupState);
@@ -282,6 +287,8 @@ export default function OverlayWindow() {
       // Add to local history log
       addHistoryItem({
         text: processedText,
+        rawText: transcript?.rawText,
+        appliedMode: transcript?.appliedMode,
         timestamp: Date.now(),
         durationMs: Date.now() - (startTimeRef.current || Date.now()),
         mode: "en",
@@ -373,7 +380,43 @@ export default function OverlayWindow() {
     lastTranscriptLenRef.current = 0;
     setCountdownSeconds(null);
 
-    const { englishEnginePreference } = useSettingsStore.getState();
+    const {
+      englishEnginePreference,
+      outputConfig,
+      appModeRules,
+    } = useSettingsStore.getState();
+
+    let appContext: { appName: string; windowTitle: string; category: AppContextCategory } = {
+      appName: "Application",
+      windowTitle: "",
+      category: "default",
+    };
+
+    try {
+      const ctx = await invoke<{ app_name: string; window_title: string; category: string }>(
+        "get_active_context"
+      );
+      if (ctx?.category) {
+        const validCategory: AppContextCategory =
+          ctx.category === "developer" ||
+          ctx.category === "browser" ||
+          ctx.category === "notes" ||
+          ctx.category === "chat"
+            ? ctx.category
+            : "default";
+        appContext = {
+          appName: ctx.app_name || "Application",
+          windowTitle: ctx.window_title || "",
+          category: validCategory,
+        };
+        const matchedRule = appModeRules.find(
+          (r) => r.enabled && r.category === validCategory
+        );
+        setActiveModeLabel(matchedRule ? matchedRule.label : null);
+      }
+    } catch {
+      setActiveModeLabel(null);
+    }
 
     const source: SpeechSource = isWakeWordRef.current ? "overlay_wake_word" : "overlay_shortcut";
     trackSpeechStarted({
@@ -398,6 +441,9 @@ export default function OverlayWindow() {
 
     startSession(sessionId, {
       enginePreference: englishEnginePreference,
+      outputConfig,
+      appContext,
+      appModeRules,
     });
 
     // Pillar 1: One-Breath Seamless Dictation - flush trailing pre-roll PCM audio chunk #0
@@ -483,6 +529,7 @@ export default function OverlayWindow() {
     let unlistenSubmit: (() => void) | undefined;
     let unlistenHide: (() => void) | undefined;
     let unlistenWakeWord: (() => void) | undefined;
+    let unlistenPreview: (() => void) | undefined;
 
     async function registerTauriEvents() {
       try {
@@ -502,8 +549,13 @@ export default function OverlayWindow() {
 
         unlistenShow = await listen("overlay:show", () => {
           console.log("[Overlay] Event received: overlay:show");
+          setPreviewPosition(null);
           isWakeWordRef.current = false;
           handleStartRecordingRef.current();
+        });
+
+        unlistenPreview = await listen<string>("overlay:preview", (event) => {
+          setPreviewPosition(event.payload || "bottom-center");
         });
 
         unlistenSubmit = await listen("overlay:submit", () => {
@@ -535,6 +587,7 @@ export default function OverlayWindow() {
     return () => {
       unlistenWakeWord?.();
       unlistenShow?.();
+      unlistenPreview?.();
       unlistenSubmit?.();
       unlistenToggle?.();
       unlistenHide?.();
@@ -546,12 +599,12 @@ export default function OverlayWindow() {
       style={{ backgroundColor: "transparent" }}
       className="flex h-screen w-screen items-center justify-center p-2 select-none font-sans overflow-hidden bg-transparent"
     >
-      {/* Floating Dynamic Capsule Pill (Uses exact VoiceFlow Design Token System) */}
-      <div className="vf-hud-container w-full max-w-[464px] justify-between">
+      {/* Lightweight Zero-Blur Floating Capsule Pill */}
+      <div className="vf-hud-container w-full max-w-[420px] justify-between">
         {/* VoiceFlow Brand Mark / State Orb */}
-        <div className="relative flex h-7 w-7 shrink-0 items-center justify-center">
+        <div className="relative flex h-6.5 w-6.5 shrink-0 items-center justify-center">
           {executingAction ? (
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#8B5CF6] shadow-[0_0_15px_rgba(139,92,246,0.6)] animate-pulse">
+            <div className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-[#6366F1]">
               {executingAction.category === "search" ? (
                 <Search className="h-3.5 w-3.5 text-white" />
               ) : executingAction.category === "web" ? (
@@ -564,54 +617,50 @@ export default function OverlayWindow() {
             </div>
           ) : sessionState === "recording" ? (
             <div className="vf-mic-badge">
-              <span
-                className="absolute -inset-1 rounded-full bg-[#FF5722]/50 blur-[3px] transition-opacity duration-150 animate-pulse"
-                style={{ opacity: Math.max(0.3, volume * 1.8) }}
-              />
-              <Mic className="h-3.5 w-3.5 text-white relative z-10" />
+              <Mic className="h-3.5 w-3.5 text-white" />
             </div>
           ) : sessionState === "processing" ? (
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FF5722] shadow-[0_0_15px_rgba(255,87,34,0.6)]">
+            <div className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-[#FF5722]">
               <Loader2 className="h-3.5 w-3.5 text-white animate-spin" />
             </div>
           ) : sessionState === "done" ? (
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#10B981] shadow-[0_0_15px_rgba(16,185,129,0.5)]">
+            <div className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-[#10B981]">
               <Check className="h-3.5 w-3.5 text-white stroke-[3]" />
             </div>
           ) : sessionState === "error" ? (
-            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-red-600 shadow-[0_0_15px_rgba(239,68,68,0.5)]">
+            <div className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-red-600">
               <AlertCircle className="h-3.5 w-3.5 text-white" />
             </div>
           ) : (
-            <VoiceFlowLogo className="h-6 w-6 rounded-lg shadow-sm" />
+            <VoiceFlowLogo className="h-6 w-6 rounded-[6px]" />
           )}
         </div>
 
         {/* Dynamic Waveform & Live Text Display */}
-        <div className="flex flex-1 items-center gap-3 px-2 overflow-hidden">
+        <div className="flex flex-1 items-center gap-2.5 px-1 overflow-hidden">
           {sessionState === "recording" && (
             <div className="shrink-0">
               <WaveformBars volume={volume} isRecording={isRecording} barCount={12} accent="coral" />
             </div>
           )}
 
-          <div className="flex flex-1 items-center truncate">
+          <div className="flex flex-1 items-center gap-2 truncate">
             <span className="truncate text-xs font-medium tracking-tight">
               {countdownSeconds !== null ? (
-                <span className="text-amber-300 font-semibold animate-pulse">
-                  Pausing… submitting in {countdownSeconds}s (speak to continue)
+                <span className="text-[#F59E0B] font-semibold">
+                  Submitting in {countdownSeconds}s
                 </span>
               ) : executingAction ? (
-                <span className="text-[#C4B5FD] font-semibold animate-pulse">
+                <span className="text-[#A5B4FC] font-semibold">
                   {executingAction.label}
                 </span>
               ) : sessionState === "processing" ? (
-                <span className="text-[#FF8A65] font-semibold">Transcribing…</span>
+                <span className="text-[#FF7A50] font-semibold">Transcribing…</span>
               ) : sessionState === "done" ? (
                 <span className="text-[#10B981] font-semibold">
                   {transcript?.text
                     ? `${autoPasteEnabled ? "Inserting" : "Copied"}: "${transcript.text}"`
-                    : "Done!"}
+                    : "Done"}
                 </span>
               ) : sessionState === "error" || sessionError || audioError ? (
                 <button
@@ -620,21 +669,32 @@ export default function OverlayWindow() {
                     trackMicrophoneSettingsOpened({ source: "overlay" });
                     invoke("open_microphone_settings").catch(() => {});
                   }}
-                  className="text-red-400 hover:text-red-300 underline underline-offset-2 cursor-pointer flex items-center gap-1"
-                  title="Click to open Windows Microphone Settings"
+                  className="text-red-400 hover:text-red-300 underline underline-offset-2 cursor-pointer"
+                  title="Open microphone settings"
                 >
                   {audioError?.toLowerCase().includes("permission")
-                    ? "Mic blocked: Click to open Windows Settings"
+                    ? "Mic blocked: Open Settings"
                     : sessionError || audioError || "Engine error"}
                 </button>
+              ) : previewPosition ? (
+                <span className="text-[#F4F4F6] font-medium">
+                  Position preview ·{" "}
+                  {previewPosition === "top-center"
+                    ? "Top Center"
+                    : previewPosition === "center"
+                    ? "Center"
+                    : "Bottom Center"}
+                </span>
               ) : transcript?.text ? (
-                <span className="text-white font-medium">{transcript.text}</span>
+                <span className="text-[#F4F4F6] font-medium">{transcript.text}</span>
               ) : isSilent ? (
-                <span className="text-amber-400">⚠️ No sound — check mic</span>
+                <span className="text-[#F59E0B]">No sound detected</span>
               ) : !isConnected ? (
-                <span className="text-amber-400">Connecting engine…</span>
+                <span className="text-[#F59E0B]">Connecting engine…</span>
               ) : (
-                <span className="text-slate-300">Listening to voice…</span>
+                <span className="text-[#A1A1AA]">
+                  {activeModeLabel ? `Listening (${activeModeLabel})…` : "Listening…"}
+                </span>
               )}
             </span>
           </div>
@@ -646,15 +706,15 @@ export default function OverlayWindow() {
             <>
               <button
                 onClick={handleSubmit}
-                className="vf-keycap cursor-pointer flex items-center gap-1 hover:border-white/30"
+                className="vf-keycap cursor-pointer flex items-center gap-1 hover:border-[#3B3B44]"
                 title="Finish & Insert (Enter)"
               >
                 <span>Enter</span>
-                <span className="font-mono text-[10px] text-slate-300">↵</span>
+                <span className="font-mono text-[10px] text-[#A1A1AA]">↵</span>
               </button>
               <button
                 onClick={handleClose}
-                className="rounded-md border border-white/10 bg-transparent hover:bg-white/10 px-2 py-0.5 text-[11px] font-medium text-slate-400 hover:text-white transition cursor-pointer active:scale-95"
+                className="rounded-[6px] border border-[#2A2A30] bg-transparent hover:bg-[#1E1E22] px-2 py-0.5 text-[11px] font-medium text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer"
                 title="Cancel (Esc)"
               >
                 Esc
@@ -665,7 +725,7 @@ export default function OverlayWindow() {
           {sessionState === "done" && (
             <button
               onClick={() => transcript?.text && handleInsert(transcript.text)}
-              className="rounded-md bg-[#10B981] hover:bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white shadow-md shadow-emerald-500/30 transition cursor-pointer active:scale-95"
+              className="rounded-[6px] bg-[#10B981] hover:bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white cursor-pointer"
             >
               Insert ↵
             </button>
@@ -674,7 +734,7 @@ export default function OverlayWindow() {
           {sessionState === "error" && (
             <button
               onClick={handleStartRecording}
-              className="rounded-md bg-red-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-md shadow-red-500/30 transition hover:bg-red-500 cursor-pointer active:scale-95"
+              className="rounded-[6px] bg-red-600 hover:bg-red-500 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
             >
               Retry
             </button>

@@ -207,8 +207,11 @@ export default function MainWindow() {
       modelId: activeM?.id,
     });
 
+    invoke("begin_external_audio_guard").catch(() => {});
+
     const started = await startRecordingRef.current();
     if (!started) {
+      invoke("end_external_audio_guard").catch(() => {});
       trackSpeechFailed({
         sessionId,
         source: "main_window",
@@ -234,6 +237,7 @@ export default function MainWindow() {
   handleStartDictationRef.current = handleStartDictation;
 
   const handleStopDictation = useCallback(() => {
+    invoke("end_external_audio_guard").catch(() => {});
     if (sessionStateRef.current === "recording" && currentSessionIdRef.current) {
       stopSession(currentSessionIdRef.current);
       stopRecordingRef.current();
@@ -255,6 +259,7 @@ export default function MainWindow() {
   handleToggleDictationRef.current = handleToggleDictation;
 
   const handleCancelDictation = useCallback(() => {
+    invoke("end_external_audio_guard").catch(() => {});
     if (currentSessionIdRef.current) {
       cancelSession(currentSessionIdRef.current);
       currentSessionIdRef.current = null;

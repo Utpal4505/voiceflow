@@ -640,7 +640,7 @@ export default function OverlayWindow() {
         <div className="flex flex-1 items-center gap-2.5 px-1 overflow-hidden">
           {sessionState === "recording" && (
             <div className="shrink-0">
-              <WaveformBars volume={volume} isRecording={isRecording} barCount={10} />
+              <WaveformBars volume={volume} isRecording={isRecording} barCount={12} accent="coral" />
             </div>
           )}
 

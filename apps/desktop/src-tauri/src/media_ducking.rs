@@ -92,12 +92,15 @@ pub fn set_mode(mode: &str) -> Result<String, String> {
 mod platform {
     use std::sync::{mpsc, OnceLock};
     use windows::core::Interface;
+    use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::{
         eMultimedia, eRender, AudioSessionStateActive, IAudioSessionControl2,
-        IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
+        IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume,
+        MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
     };
     use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
+        COINIT_MULTITHREADED,
     };
 
     enum DuckCmd {
@@ -112,6 +115,17 @@ mod platform {
         original_volume: f32,
     }
 
+    struct MutedEndpoint {
+        device_id: String,
+        was_muted: bool,
+    }
+
+    #[derive(Default)]
+    struct GuardState {
+        endpoints: Vec<MutedEndpoint>,
+        sessions: Vec<DuckedSession>,
+    }
+
     static WORKER_TX: OnceLock<mpsc::Sender<DuckCmd>> = OnceLock::new();
 
     fn get_worker_tx() -> &'static mpsc::Sender<DuckCmd> {
@@ -119,29 +133,28 @@ mod platform {
             let (tx, rx) = mpsc::channel::<DuckCmd>();
             std::thread::spawn(move || unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-                let mut ducked: Vec<DuckedSession> = Vec::new();
+                let mut state = GuardState::default();
 
                 while let Ok(cmd) = rx.recv() {
                     match cmd {
                         DuckCmd::Duck(mode) => {
-                            if !ducked.is_empty() {
+                            if !state.endpoints.is_empty() || !state.sessions.is_empty() {
                                 continue;
                             }
                             if mode == "off" {
                                 continue;
                             }
-                            ducked = duck_sessions_com(&mode);
+                            state = silence_audio_com(&mode);
                         }
                         DuckCmd::Restore => {
-                            if !ducked.is_empty() {
-                                restore_sessions_com(&ducked);
-                                ducked.clear();
+                            if !state.endpoints.is_empty() || !state.sessions.is_empty() {
+                                restore_audio_com(&state);
+                                state = GuardState::default();
                             }
                         }
                         DuckCmd::Shutdown(ack) => {
-                            if !ducked.is_empty() {
-                                restore_sessions_com(&ducked);
-                                ducked.clear();
+                            if !state.endpoints.is_empty() || !state.sessions.is_empty() {
+                                restore_audio_com(&state);
                             }
                             let _ = ack.send(());
                             break;
@@ -155,31 +168,60 @@ mod platform {
         })
     }
 
-    unsafe fn with_active_sessions<F>(mut f: F)
-    where
-        F: FnMut(String, ISimpleAudioVolume, u32, bool),
-    {
+    unsafe fn collect_active_render_devices() -> Vec<IMMDevice> {
+        let mut devices = Vec::new();
         unsafe {
             let enumerator: IMMDeviceEnumerator =
                 match CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) {
                     Ok(e) => e,
-                    Err(_) => return,
+                    Err(_) => return devices,
                 };
-            let device = match enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) {
-                Ok(d) => d,
-                Err(_) => return,
+
+            if let Ok(collection) = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) {
+                if let Ok(count) = collection.GetCount() {
+                    for i in 0..count {
+                        if let Ok(dev) = collection.Item(i) {
+                            devices.push(dev);
+                        }
+                    }
+                }
+            }
+
+            if devices.is_empty() {
+                if let Ok(default_dev) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) {
+                    devices.push(default_dev);
+                }
+            }
+        }
+        devices
+    }
+
+    unsafe fn get_device_id(device: &IMMDevice) -> Option<String> {
+        unsafe {
+            let pwstr = device.GetId().ok()?;
+            let id = pwstr.to_string().ok()?;
+            CoTaskMemFree(Some(pwstr.0 as *const _));
+            if id.is_empty() {
+                None
+            } else {
+                Some(id)
+            }
+        }
+    }
+
+    unsafe fn with_device_sessions<F>(device: &IMMDevice, mut f: F)
+    where
+        F: FnMut(String, ISimpleAudioVolume, u32, bool),
+    {
+        unsafe {
+            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+                return;
             };
-            let manager: IAudioSessionManager2 = match device.Activate(CLSCTX_ALL, None) {
-                Ok(m) => m,
-                Err(_) => return,
+            let Ok(session_enum) = manager.GetSessionEnumerator() else {
+                return;
             };
-            let session_enum = match manager.GetSessionEnumerator() {
-                Ok(s) => s,
-                Err(_) => return,
-            };
-            let count = match session_enum.GetCount() {
-                Ok(c) => c,
-                Err(_) => return,
+            let Ok(count) = session_enum.GetCount() else {
+                return;
             };
 
             let own_pid = std::process::id();
@@ -200,7 +242,7 @@ mod platform {
                     continue;
                 };
                 let instance_id = id_pwstr.to_string().unwrap_or_default();
-                windows::Win32::System::Com::CoTaskMemFree(Some(id_pwstr.0 as *const _));
+                CoTaskMemFree(Some(id_pwstr.0 as *const _));
 
                 if instance_id.is_empty() {
                     continue;
@@ -213,66 +255,117 @@ mod platform {
         }
     }
 
-    unsafe fn duck_sessions_com(mode: &str) -> Vec<DuckedSession> {
-        let mut ducked = Vec::new();
+    unsafe fn silence_audio_com(mode: &str) -> GuardState {
+        let mut guard_state = GuardState::default();
         let should_mute = mode == "mute";
 
         unsafe {
-            with_active_sessions(|instance_id, vol, pid, is_active| {
-                if !is_active {
-                    return;
+            let devices = collect_active_render_devices();
+            for device in devices {
+                if should_mute {
+                    if let (Some(device_id), Ok(ep_vol)) = (
+                        get_device_id(&device),
+                        device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None),
+                    ) {
+                        if let Ok(was_muted) = ep_vol.GetMute() {
+                            if !was_muted.as_bool() && ep_vol.SetMute(true, std::ptr::null()).is_ok()
+                            {
+                                println!(
+                                    "[AudioGuard] Muted output speaker endpoint ({})",
+                                    device_id
+                                );
+                                guard_state.endpoints.push(MutedEndpoint {
+                                    device_id,
+                                    was_muted: false,
+                                });
+                            }
+                        }
+                    }
                 }
-                let Ok(was_muted) = vol.GetMute() else {
-                    return;
-                };
-                let Ok(original_volume) = vol.GetMasterVolume() else {
-                    return;
-                };
 
-                if was_muted.as_bool() && should_mute {
-                    return;
-                }
-                if !should_mute && (was_muted.as_bool() || original_volume <= 0.12) {
-                    return;
-                }
+                with_device_sessions(&device, |instance_id, vol, pid, is_active| {
+                    if !is_active {
+                        return;
+                    }
+                    let Ok(was_muted) = vol.GetMute() else {
+                        return;
+                    };
+                    let Ok(original_volume) = vol.GetMasterVolume() else {
+                        return;
+                    };
 
-                let ok = if should_mute {
-                    vol.SetMute(true, std::ptr::null()).is_ok()
-                } else {
-                    vol.SetMasterVolume(0.10, std::ptr::null()).is_ok()
-                };
+                    if was_muted.as_bool() && should_mute {
+                        return;
+                    }
+                    if !should_mute && (was_muted.as_bool() || original_volume <= 0.12) {
+                        return;
+                    }
 
-                if ok {
-                    println!(
-                        "[AudioGuard] {} external playback session (pid={}, orig_vol={:.2})",
-                        if should_mute { "Muted" } else { "Ducked" },
-                        pid,
-                        original_volume
-                    );
-                    ducked.push(DuckedSession {
-                        instance_id,
-                        was_muted: was_muted.as_bool(),
-                        original_volume,
-                    });
-                }
-            });
+                    let ok = if should_mute {
+                        vol.SetMute(true, std::ptr::null()).is_ok()
+                    } else {
+                        vol.SetMasterVolume(0.10, std::ptr::null()).is_ok()
+                    };
+
+                    if ok {
+                        println!(
+                            "[AudioGuard] {} external playback session (pid={}, orig_vol={:.2})",
+                            if should_mute { "Muted" } else { "Ducked" },
+                            pid,
+                            original_volume
+                        );
+                        guard_state.sessions.push(DuckedSession {
+                            instance_id,
+                            was_muted: was_muted.as_bool(),
+                            original_volume,
+                        });
+                    }
+                });
+            }
         }
 
-        ducked
+        guard_state
     }
 
-    unsafe fn restore_sessions_com(ducked: &[DuckedSession]) {
+    unsafe fn restore_audio_com(guard_state: &GuardState) {
         unsafe {
-            with_active_sessions(|instance_id, vol, pid, _is_active| {
-                if let Some(saved) = ducked.iter().find(|s| s.instance_id == instance_id) {
-                    let _ = vol.SetMasterVolume(saved.original_volume, std::ptr::null());
-                    let _ = vol.SetMute(saved.was_muted, std::ptr::null());
-                    println!(
-                        "[AudioGuard] Restored external audio session (pid={}, vol={:.2})",
-                        pid, saved.original_volume
-                    );
+            let devices = collect_active_render_devices();
+            for device in devices {
+                if let Some(device_id) = get_device_id(&device) {
+                    if let Some(saved_ep) = guard_state
+                        .endpoints
+                        .iter()
+                        .find(|e| e.device_id == device_id)
+                    {
+                        if let Ok(ep_vol) =
+                            device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+                        {
+                            let _ = ep_vol.SetMute(saved_ep.was_muted, std::ptr::null());
+                            println!(
+                                "[AudioGuard] Restored output speaker endpoint ({})",
+                                device_id
+                            );
+                        }
+                    }
                 }
-            });
+
+                if !guard_state.sessions.is_empty() {
+                    with_device_sessions(&device, |instance_id, vol, pid, _is_active| {
+                        if let Some(saved) = guard_state
+                            .sessions
+                            .iter()
+                            .find(|s| s.instance_id == instance_id)
+                        {
+                            let _ = vol.SetMasterVolume(saved.original_volume, std::ptr::null());
+                            let _ = vol.SetMute(saved.was_muted, std::ptr::null());
+                            println!(
+                                "[AudioGuard] Restored external audio session (pid={}, vol={:.2})",
+                                pid, saved.original_volume
+                            );
+                        }
+                    });
+                }
+            }
         }
     }
 

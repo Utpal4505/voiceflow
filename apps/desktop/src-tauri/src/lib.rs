@@ -386,6 +386,16 @@ fn set_media_ducking_mode(app: AppHandle, mode: String) -> Result<String, String
 }
 
 #[tauri::command]
+fn begin_external_audio_guard() {
+    media_ducking::duck_active_sessions();
+}
+
+#[tauri::command]
+fn end_external_audio_guard() {
+    media_ducking::restore_sessions();
+}
+
+#[tauri::command]
 fn open_microphone_settings() -> Result<(), String> {
     #[cfg(target_os = "windows")]
     {
@@ -782,7 +792,9 @@ pub fn run() {
             set_overlay_position,
             preview_overlay_position,
             get_media_ducking_mode,
-            set_media_ducking_mode
+            set_media_ducking_mode,
+            begin_external_audio_guard,
+            end_external_audio_guard
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

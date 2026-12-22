@@ -5,8 +5,9 @@ interface Props {
   accent?: "coral";
 }
 
+// Organic acoustic wave distribution
 const WEIGHTS = [
-  0.4, 0.65, 0.9, 1.15, 1.4, 1.55, 1.35, 1.1, 0.85, 1.25, 1.0, 0.55,
+  0.4, 0.65, 0.9, 1.15, 1.4, 1.55, 1.35, 1.1, 0.85, 1.25, 1.0, 0.55
 ];
 
 export default function WaveformBars({
@@ -17,23 +18,26 @@ export default function WaveformBars({
   const weights = WEIGHTS.slice(0, barCount);
 
   return (
-    <div className="flex h-4 items-center gap-[3px]">
+    <div className="flex h-5 items-center gap-[3px]">
       {weights.map((weight, i) => {
-        const scale = isRecording
-          ? Math.max(0.22, Math.min(1, volume * weight * 1.3))
-          : 0.22;
+        // Compute dynamic height percentage
+        const dynamicHeight = isRecording
+          ? Math.max(20, Math.min(100, Math.round(volume * weight * 130)))
+          : 20;
+
+        const activeGradient = "bg-gradient-to-t from-[#FF5722] via-[#FF6347] to-[#FFA07A] shadow-[0_0_6px_rgba(255,87,34,0.6)]";
 
         return (
           <div
             key={i}
-            className={`h-full w-[2.5px] origin-center rounded-full transition-transform duration-75 ease-out will-change-transform ${
-              isRecording ? "bg-[#FF5722]" : "bg-[#35353D]"
+            className={`w-[2.5px] rounded-full transition-all duration-75 ease-out ${
+              isRecording ? activeGradient : "bg-white/20"
             }`}
             style={{
-              transform: `scaleY(${scale})`,
+              height: `${dynamicHeight}%`,
               opacity: isRecording
-                ? Math.max(0.55, Math.min(1, volume * 1.6 + 0.5))
-                : 0.6,
+                ? Math.max(0.5, Math.min(1, volume * 1.8 + 0.5))
+                : 0.25,
             }}
           />
         );

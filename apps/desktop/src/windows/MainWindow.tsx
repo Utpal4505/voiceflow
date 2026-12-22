@@ -454,7 +454,7 @@ export default function MainWindow() {
         </div>
       </header>
 
-      <UpdateModal currentVersion="v0.4.0" triggerCheckRef={triggerUpdateCheckRef} />
+      <UpdateModal currentVersion="v0.5.0" triggerCheckRef={triggerUpdateCheckRef} />
       <CommandSearchModal
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
@@ -529,7 +529,7 @@ export default function MainWindow() {
           </nav>
 
           <div className="flex flex-col gap-0.5 border-t border-[#2A2A30] px-2.5 pt-3 text-[11px] text-[#6E6E78]">
-            <span className="font-mono text-[#A1A1AA]">VoiceFlow v0.4.0</span>
+            <span className="font-mono text-[#A1A1AA]">VoiceFlow v0.5.0</span>
             <span className="tabular-nums">
               {installedStorageMb >= 1000
                 ? `${(installedStorageMb / 1000).toFixed(1)} GB models on disk`

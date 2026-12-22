@@ -1172,7 +1172,7 @@ export default function SettingsView({
               <div>
                 <div className="text-sm font-medium text-white">VoiceFlow Desktop</div>
                 <p className="mt-0.5 text-xs text-slate-400">
-                  Installed version <span className="font-mono text-slate-300">v0.4.0</span>
+                  Installed version <span className="font-mono text-slate-300">v0.5.0</span>
                 </p>
               </div>
 

@@ -81,7 +81,7 @@ const softwareApplicationSchema = {
   },
   description:
     "100% Offline AI Voice Typing for Windows. Press your custom global shortcut anywhere to dictate instantly with local Moonshine v2 streaming and OpenAI Whisper translation. Zero audio leaves your computer.",
-  softwareVersion: "0.4.0",
+  softwareVersion: "0.5.0",
   fileSize: "25MB - 35MB",
   downloadUrl:
     "https://github.com/Utpal4505/voiceflow/releases/latest/download/VoiceFlow-Setup.exe",

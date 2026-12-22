@@ -1,21 +1,20 @@
 import {
-  Mic,
-  Copy,
   Check,
-  RotateCcw,
-  Sparkles,
-  CheckCircle2,
-  Sliders,
   Clock,
-  Square,
-  ShieldAlert,
-  Keyboard,
+  Copy,
   ExternalLink,
+  Keyboard,
+  Mic,
   RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  Sliders,
+  Sparkles,
+  Square,
 } from "lucide-react";
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ModelInfo } from "@voiceflow/contracts";
+import { ModelInfo, OutputStyle } from "@voiceflow/contracts";
 import { trackMicrophoneSettingsOpened } from "../../lib/telemetry";
 import WaveformBars from "../overlay/WaveformBars";
 import { useHistoryStore, HistoryItem } from "../../stores/historyStore";
@@ -31,13 +30,15 @@ interface Props {
   isSilent: boolean;
   error: string | null;
   onToggleDictation: () => void;
-  hardwareProfile: any;
+  hardwareProfile: unknown;
   activeModel?: ModelInfo;
   englishEnginePreference: EnglishEnginePreference;
   globalShortcut: string;
+  outputStyle?: OutputStyle;
   onNavigateHistory?: () => void;
   onNavigateEngines?: () => void;
   onNavigateShortcut?: () => void;
+  onNavigateOutput?: () => void;
   liveText?: string;
   sessionState?: string;
   onClearText?: () => void;
@@ -54,9 +55,11 @@ export default function AudioStudio({
   onToggleDictation,
   englishEnginePreference,
   globalShortcut,
+  outputStyle = "polished",
   onNavigateHistory,
   onNavigateEngines,
   onNavigateShortcut,
+  onNavigateOutput,
   liveText = "",
   sessionState = "idle",
   onClearText,
@@ -67,14 +70,18 @@ export default function AudioStudio({
   const shortcutInfo = getShortcutDisplay(globalShortcut);
 
   const recentItems = history.slice(0, 4);
+  const volumePercent = Math.round(volume * 100);
+  const wordCount = liveText.trim()
+    ? liveText.trim().split(/\s+/).filter(Boolean).length
+    : 0;
 
   async function handleCopyItem(item: HistoryItem) {
     try {
       await navigator.clipboard.writeText(item.text);
       setCopiedId(item.id);
-      setTimeout(() => setCopiedId(null), 1800);
+      setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 1800);
     } catch {
-      // Fallback
+      // Clipboard fallback ignored
     }
   }
 
@@ -85,295 +92,206 @@ export default function AudioStudio({
       setCopiedPad(true);
       setTimeout(() => setCopiedPad(false), 1800);
     } catch {
-      // Fallback
+      // Clipboard fallback ignored
     }
   }
 
-  const volumePercent = Math.round(volume * 100);
-  const vuSegments = 24;
-  const activeSegments = Math.round(volume * vuSegments);
-
-  const wordCount = liveText.trim()
-    ? liveText.trim().split(/\s+/).filter(Boolean).length
-    : 0;
+  const styleLabel =
+    outputStyle.charAt(0).toUpperCase() + outputStyle.slice(1);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 h-full items-start select-none font-sans">
-      {/* Left Column: Interactive Voice Dictation Canvas & Feed (7 Cols) */}
-      <div className="lg:col-span-7 flex flex-col gap-5">
-        {/* Main Live Dictation Notepad Card */}
-        <div className="surface-card rounded-2xl p-6 flex flex-col gap-4 relative overflow-hidden">
-          {/* Subtle Ambient Backlight Glow (Coral) */}
-          <div className="pointer-events-none absolute -top-16 -right-16 h-48 w-48 rounded-full bg-[#FF5722]/10 blur-3xl" />
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 select-none">
+      {/* Page Heading */}
+      <div className="flex items-baseline justify-between border-b border-[#2A2A30] pb-4">
+        <div>
+          <h1 className="text-lg font-semibold tracking-tight text-[#F4F4F6]">Voice Studio</h1>
+          <p className="mt-0.5 text-xs text-[#A1A1AA]">
+            Test local dictation here or press your global shortcut inside any app.
+          </p>
+        </div>
+        <span className="font-mono text-xs text-[#6E6E78] tabular-nums">{wordCount} words</span>
+      </div>
 
-          {/* Studio Header Bar */}
-          <div className="flex items-center justify-between border-b border-white/[0.06] pb-3.5 relative z-10">
-            <div className="flex items-center gap-2.5">
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${
-                  isRecording
-                    ? "bg-[#FF5722] shadow-[0_0_10px_#FF7A50] animate-pulse"
-                    : sessionState === "processing"
-                    ? "bg-[#FF7A50] animate-spin"
-                    : "bg-emerald-400"
-                }`}
-              />
-              <span className="text-xs font-semibold text-white tracking-tight">
-                {isRecording
-                  ? "Dictation in Progress..."
+      {/* Primary Dictation Pad */}
+      <div className="rounded-[8px] border border-[#2A2A30] bg-[#1E1E22] p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                isRecording
+                  ? "bg-[#FF5722]"
                   : sessionState === "processing"
-                  ? "Transcribing..."
-                  : "Voice Dictation Pad"}
-              </span>
-              <span className="rounded-full bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] text-slate-400">
-                {wordCount} words
-              </span>
-            </div>
+                  ? "bg-[#F59E0B]"
+                  : "bg-[#10B981]"
+              }`}
+            />
+            <span className="text-xs font-medium text-[#F4F4F6]">
+              {isRecording
+                ? "Listening"
+                : sessionState === "processing"
+                ? "Transcribing"
+                : "Dictation pad"}
+            </span>
+          </div>
 
-            <div className="flex items-center gap-2">
-              {liveText && (
-                <>
-                  <button
-                    onClick={handleCopyPad}
-                    className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs text-slate-300 transition hover:bg-white/[0.08] hover:text-white cursor-pointer active:scale-95"
-                    title="Copy text to clipboard"
-                  >
-                    {copiedPad ? (
-                      <>
-                        <Check className="h-3 w-3 text-emerald-400" />
-                        <span className="text-emerald-400">Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
+          {liveText && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleCopyPad}
+                className="flex items-center gap-1.5 rounded-[6px] border border-[#2A2A30] bg-[#111113] hover:border-[#3B3B44] px-2.5 py-1 text-xs text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer"
+              >
+                {copiedPad ? (
+                  <>
+                    <Check className="h-3 w-3 text-[#10B981]" />
+                    <span className="text-[#10B981]">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    <span>Copy</span>
+                  </>
+                )}
+              </button>
 
-                  {onClearText && (
-                    <button
-                      onClick={onClearText}
-                      className="rounded-lg p-1.5 text-slate-500 transition hover:bg-white/[0.06] hover:text-slate-300 cursor-pointer active:scale-95"
-                      title="Clear notepad"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                    </button>
-                  )}
-                </>
+              {onClearText && (
+                <button
+                  type="button"
+                  onClick={onClearText}
+                  className="rounded-[6px] border border-[#2A2A30] bg-[#111113] hover:border-[#3B3B44] p-1.5 text-[#6E6E78] hover:text-[#F4F4F6] cursor-pointer"
+                  title="Clear dictation pad"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </button>
               )}
             </div>
-          </div>
+          )}
+        </div>
 
-          {/* Dictation Output Canvas */}
-          <div className="min-h-[160px] rounded-xl border border-white/[0.06] bg-[#141414] p-4 flex flex-col justify-between relative z-10 shadow-inner">
-            {liveText ? (
-              <p className="text-sm text-slate-100 leading-relaxed font-normal whitespace-pre-wrap select-text">
-                {liveText}
-                {isRecording && (
-                  <span className="inline-block w-1.5 h-4 ml-1 bg-[#FF5722] animate-pulse align-middle" />
-                )}
-              </p>
-            ) : (
-              <div className="flex flex-col items-center justify-center py-8 text-center gap-2">
-                <Mic className="h-7 w-7 text-slate-600" />
-                <span className="text-xs text-slate-300 font-medium">
-                  {isRecording ? "Listening to your voice... Speak naturally" : "Ready for voice input"}
-                </span>
-                <p className="text-[11px] text-slate-400 max-w-sm">
-                  Click the button below to dictate here, or use the global shortcut in any app.
-                </p>
-              </div>
-            )}
-
-            {/* Dynamic Soundwave Visualizer in Pad */}
-            <div className="flex items-center justify-between pt-3 border-t border-white/[0.04] mt-2">
-              <WaveformBars volume={volume} isRecording={isRecording} barCount={16} accent="coral" />
-              <span className="font-mono text-[10px] text-slate-400">
-                {isRecording ? `${volumePercent}% Level` : "Acoustic Standby"}
+        {/* Output Surface */}
+        <div className="min-h-[150px] rounded-[6px] border border-[#2A2A30] bg-[#111113] p-3.5 flex flex-col justify-between gap-3">
+          {liveText ? (
+            <p className="text-sm text-[#F4F4F6] leading-relaxed whitespace-pre-wrap select-text">
+              {liveText}
+            </p>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center py-6 text-center gap-1.5">
+              <Mic className="h-5 w-5 text-[#6E6E78]" />
+              <span className="text-xs font-medium text-[#A1A1AA]">
+                {isRecording ? "Speak naturally" : "Ready for voice input"}
+              </span>
+              <span className="text-[11px] text-[#6E6E78]">
+                Start below or trigger your global shortcut from another window.
               </span>
             </div>
-          </div>
+          )}
 
-          {/* Primary Big Dictation Control Button (Coral Theme) */}
-          <div className="flex items-center justify-between pt-1 relative z-10">
+          {/* Single Unified Acoustic Meter & Action Footer */}
+          <div className="flex items-center justify-between gap-4 border-t border-[#2A2A30] pt-2.5">
+            <div className="flex items-center gap-3">
+              <WaveformBars volume={volume} isRecording={isRecording} barCount={12} />
+              <span className="font-mono text-[11px] text-[#6E6E78] tabular-nums">
+                {isRecording
+                  ? isSilent
+                    ? "No audio detected"
+                    : `${volumePercent}%`
+                  : "Standby 16 kHz"}
+              </span>
+            </div>
+
             <button
+              type="button"
               onClick={onToggleDictation}
-              className={`flex-1 flex items-center justify-center gap-2.5 rounded-xl py-3 px-6 font-semibold text-xs transition cursor-pointer active:scale-[0.98] shadow-md ${
+              className={`inline-flex items-center gap-2 rounded-[6px] px-4 py-1.5 text-xs font-semibold text-white cursor-pointer ${
                 isRecording
-                  ? "bg-[#FF5722] hover:bg-orange-600 text-white shadow-lg shadow-[#FF5722]/30 animate-pulse"
-                  : "bg-gradient-to-r from-[#FF5722] to-[#FF6347] hover:brightness-110 text-white shadow-md shadow-[#FF5722]/35"
+                  ? "bg-[#E64A19] hover:bg-[#D84315]"
+                  : "bg-[#FF5722] hover:bg-[#E64A19]"
               }`}
             >
               {isRecording ? (
                 <>
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                  <span>Stop Dictating</span>
+                  <Square className="h-3 w-3 fill-current" />
+                  <span>Stop</span>
                 </>
               ) : (
                 <>
-                  <Mic className="h-4 w-4" />
-                  <span>Start Voice Dictation</span>
+                  <Mic className="h-3.5 w-3.5" />
+                  <span>Start dictation</span>
                 </>
               )}
             </button>
           </div>
+        </div>
 
-          {error && (() => {
-            const isPermissionError =
-              error.toLowerCase().includes("permission") ||
-              error.toLowerCase().includes("denied") ||
-              error.toLowerCase().includes("system") ||
-              error.toLowerCase().includes("notallowed");
+        {error && (() => {
+          const isPermissionError =
+            error.toLowerCase().includes("permission") ||
+            error.toLowerCase().includes("denied") ||
+            error.toLowerCase().includes("system") ||
+            error.toLowerCase().includes("notallowed");
 
-            if (isPermissionError) {
-              return (
-                <div className="rounded-xl bg-red-950/50 border border-red-500/40 p-4 text-xs text-red-200 flex flex-col gap-3 shadow-lg">
-                  <div className="flex items-start gap-2.5">
-                    <ShieldAlert className="h-5 w-5 text-red-400 shrink-0 mt-0.5" />
-                    <div className="flex flex-col gap-1">
-                      <span className="font-semibold text-white text-sm">
-                        Microphone Access Blocked by Windows
-                      </span>
-                      <p className="text-red-300/90 text-xs leading-relaxed">
-                        Windows Privacy Settings or your laptop&apos;s mic mute key are preventing VoiceFlow from accessing your microphone.
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg bg-black/40 border border-white/[0.06] p-3 text-[11px] text-slate-300 flex flex-col gap-1.5">
-                    <div className="font-medium text-slate-200">Quick Fix in Windows:</div>
-                    <ol className="list-decimal list-inside space-y-0.5 text-slate-400">
-                      <li>Click the button below to open Windows Microphone Settings.</li>
-                      <li>Turn <span className="text-white font-medium">&quot;Microphone access&quot;</span> <span className="text-emerald-400 font-medium">ON</span>.</li>
-                      <li>Turn <span className="text-white font-medium">&quot;Let desktop apps access your microphone&quot;</span> <span className="text-emerald-400 font-medium">ON</span>.</li>
-                      <li>If on Dell or Lenovo, verify your physical mic mute key (F4) is unmuted.</li>
-                    </ol>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <button
-                      onClick={() => {
-                        trackMicrophoneSettingsOpened({ source: "main_window" });
-                        invoke("open_microphone_settings");
-                      }}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-[#FF5722] hover:bg-[#FF6347] text-white rounded-lg font-medium text-xs transition cursor-pointer active:scale-95 shadow-md shadow-[#FF5722]/30"
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      <span>Open Windows Microphone Settings</span>
-                    </button>
-                    <button
-                      onClick={onToggleDictation}
-                      className="flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-white/15 text-slate-200 rounded-lg font-medium text-xs transition cursor-pointer active:scale-95 border border-white/10"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      <span>Retry Microphone</span>
-                    </button>
+          if (isPermissionError) {
+            return (
+              <div className="rounded-[6px] border border-red-500/35 bg-red-950/35 p-3.5 text-xs text-red-200 flex flex-col gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <ShieldAlert className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-semibold text-[#F4F4F6]">Microphone access blocked</div>
+                    <p className="mt-0.5 text-red-300/90">
+                      Enable desktop microphone permissions in Windows Privacy Settings or check your physical mic mute key.
+                    </p>
                   </div>
                 </div>
-              );
-            }
-
-            return (
-              <div className="rounded-lg bg-red-950/40 border border-red-500/30 px-3 py-2 text-xs text-red-300 flex items-center gap-2">
-                <ShieldAlert className="h-4 w-4 text-red-400 shrink-0" />
-                <span>{error}</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      trackMicrophoneSettingsOpened({ source: "main_window" });
+                      invoke("open_microphone_settings");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-[6px] bg-[#FF5722] hover:bg-[#E64A19] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Open microphone settings</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onToggleDictation}
+                    className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#2A2A30] bg-[#111113] hover:border-[#3B3B44] px-3 py-1.5 text-xs font-medium text-[#F4F4F6] cursor-pointer"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Retry</span>
+                  </button>
+                </div>
               </div>
             );
-          })()}
-        </div>
+          }
 
-        {/* Recent Transcriptions Strip */}
-        <div className="surface-card rounded-2xl p-5 flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
-            <div className="flex items-center gap-2">
-              <Clock className="h-4 w-4 text-slate-400" />
-              <h3 className="text-xs font-semibold text-white">
-                Recent dictations
-              </h3>
+          return (
+            <div className="rounded-[6px] border border-red-500/30 bg-red-950/30 px-3 py-2 text-xs text-red-300 flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 text-red-400 shrink-0" />
+              <span>{error}</span>
             </div>
-            {onNavigateHistory && (
-              <button
-                onClick={onNavigateHistory}
-                className="text-[11px] text-[#FF5722] hover:text-[#FF7A50] transition font-medium cursor-pointer"
-              >
-                View all
-              </button>
-            )}
-          </div>
-
-          {recentItems.length === 0 ? (
-            <div className="py-6 text-center text-xs text-slate-500">
-              No recent transcriptions. Dictate text to see your history here.
-            </div>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {recentItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="surface-card-hover rounded-lg border border-white/[0.04] bg-[#141414] p-3 flex flex-col gap-1.5 transition"
-                >
-                  <div className="flex items-center justify-between text-[10px] text-slate-400">
-                    <span className="font-mono text-slate-500">
-                      {new Date(item.timestamp).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-500">{item.wordCount} words</span>
-                      <button
-                        onClick={() => handleCopyItem(item)}
-                        className="rounded p-1 text-slate-400 hover:text-white transition cursor-pointer"
-                        title="Copy text"
-                      >
-                        {copiedId === item.id ? (
-                          <Check className="h-3 w-3 text-emerald-400" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-200 line-clamp-2 leading-relaxed font-normal">
-                    {item.text}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+          );
+        })()}
       </div>
 
-      {/* Right Column: Audio Hardware & Model Strip (5 Cols) */}
-      <div className="lg:col-span-5 flex flex-col gap-5">
-        {/* Audio Input & Calibrated VU Meter Card */}
-        <div className="surface-card rounded-2xl p-5 flex flex-col gap-4">
-          <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
-            <div>
-              <h3 className="text-xs font-semibold text-white">
-                Microphone hardware
-              </h3>
-              <p className="text-[11px] text-slate-400">Input source and live audio level</p>
+      {/* Consolidated Active Chain Inspector */}
+      <section className="flex flex-col gap-2">
+        <h2 className="text-xs font-medium text-[#A1A1AA]">Active chain</h2>
+        <div className="rounded-[8px] border border-[#2A2A30] bg-[#1E1E22] divide-y divide-[#2A2A30]">
+          {/* Microphone Selector Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="flex items-center gap-2.5 text-xs text-[#A1A1AA]">
+              <Mic className="h-3.5 w-3.5 text-[#6E6E78]" />
+              <span>Microphone</span>
             </div>
-            <span
-              className={`flex items-center gap-1 text-[11px] font-medium ${
-                isRecording ? "text-emerald-400" : "text-slate-400"
-              }`}
-            >
-              <CheckCircle2 className="h-3 w-3" />
-              {isRecording ? "Active · 16kHz" : "Standby · 16kHz"}
-            </span>
-          </div>
-
-          {/* Device Selector */}
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-slate-300">Active Microphone</label>
-            <div className="relative">
+            <div className="relative min-w-[220px]">
               <select
                 value={selectedDeviceId}
                 onChange={(e) => onSelectDevice(e.target.value)}
-                className="w-full appearance-none rounded-lg border border-white/[0.08] bg-[#141414] px-3.5 py-2 text-xs text-slate-200 outline-none transition focus:border-[#FF5722] cursor-pointer shadow-inner"
+                aria-label="Active microphone"
+                className="w-full appearance-none rounded-[6px] border border-[#2A2A30] bg-[#111113] px-3 py-1.5 pr-8 text-xs text-[#F4F4F6] outline-none focus:border-[#FF5722] cursor-pointer"
               >
                 <option value="default">Default System Microphone</option>
                 {availableDevices
@@ -384,134 +302,148 @@ export default function AudioStudio({
                     </option>
                   ))}
               </select>
-              <div className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400">
-                <Sliders className="h-3.5 w-3.5" />
-              </div>
+              <Sliders className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-[#6E6E78]" />
             </div>
           </div>
 
-          {/* Calibrated VU Meter */}
-          <div className="flex flex-col gap-2 pt-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-slate-300">Sensitivity Level</span>
-              <span className="font-mono text-xs text-slate-400">
-                {isRecording ? `${volumePercent}%` : "Standby"}
+          {/* Speech Engine Row */}
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="flex items-center gap-2.5 text-xs text-[#A1A1AA]">
+              <Sparkles className="h-3.5 w-3.5 text-[#6E6E78]" />
+              <span>Speech engine</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-medium text-[#F4F4F6]">
+                {englishEnginePreference === "whisper"
+                  ? "Whisper Small (185 MB)"
+                  : "Moonshine v2 Streaming (165 MB)"}
               </span>
+              {onNavigateEngines && (
+                <button
+                  type="button"
+                  onClick={onNavigateEngines}
+                  className="text-xs font-medium text-[#FF5722] hover:underline cursor-pointer"
+                >
+                  Change
+                </button>
+              )}
             </div>
+          </div>
 
-            {/* Segmented VU Bars */}
-            <div className="flex flex-col gap-1.5">
-              <div className="flex h-3.5 w-full gap-1 rounded bg-[#141414] p-1 border border-white/[0.04] shadow-inner">
-                {Array.from({ length: vuSegments }).map((_, i) => {
-                  const isLit = isRecording && i < activeSegments;
-                  const isPeak = i >= 20;
-                  const isHigh = i >= 15 && i < 20;
-
-                  const colorClass = isLit
-                    ? isPeak
-                      ? "bg-red-400 shadow-[0_0_6px_rgba(248,113,113,0.8)]"
-                      : isHigh
-                      ? "bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.8)]"
-                      : "bg-[#10B981] shadow-[0_0_6px_rgba(16,185,129,0.8)]"
-                    : "bg-white/[0.04]";
-
-                  return (
-                    <div
-                      key={i}
-                      className={`flex-1 rounded-[1px] transition-colors duration-75 ${colorClass}`}
-                    />
-                  );
-                })}
-              </div>
-
-              <div className="flex justify-between text-[9px] font-mono text-slate-500 px-0.5">
-                <span>-48dB</span>
-                <span>-24dB</span>
-                <span>-12dB</span>
-                <span>-6dB</span>
-                <span>0dB (Peak)</span>
-              </div>
+          {/* Output Style Row */}
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="flex items-center gap-2.5 text-xs text-[#A1A1AA]">
+              <Sliders className="h-3.5 w-3.5 text-[#6E6E78]" />
+              <span>Output cleanup</span>
             </div>
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-medium text-[#F4F4F6]">{styleLabel}</span>
+              {onNavigateOutput && (
+                <button
+                  type="button"
+                  onClick={onNavigateOutput}
+                  className="text-xs font-medium text-[#FF5722] hover:underline cursor-pointer"
+                >
+                  Configure
+                </button>
+              )}
+            </div>
+          </div>
 
-            {/* Diagnostic Status */}
-            <div className="text-[11px] pt-1">
-              {isRecording ? (
-                isSilent ? (
-                  <span className="text-amber-400 font-medium">
-                    ⚠️ No audio detected — check mic hardware switch
+          {/* Global Shortcut Row */}
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="flex items-center gap-2.5 text-xs text-[#A1A1AA]">
+              <Keyboard className="h-3.5 w-3.5 text-[#6E6E78]" />
+              <span>Global shortcut</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1">
+                {shortcutInfo.parts.map((part, idx) => (
+                  <span key={`${part}-${idx}`} className="inline-flex items-center gap-1">
+                    {idx > 0 && <span className="text-[#6E6E78] text-xs">+</span>}
+                    <kbd className="vf-keycap">{part}</kbd>
                   </span>
-                ) : (
-                  <span className="text-emerald-400 font-medium">
-                    ✓ Clear acoustic signal detected
-                  </span>
-                )
-              ) : (
-                <span className="text-slate-500">
-                  Ready. Speak in English for real-time local dictation.
-                </span>
+                ))}
+              </div>
+              {onNavigateShortcut && (
+                <button
+                  type="button"
+                  onClick={onNavigateShortcut}
+                  className="text-xs font-medium text-[#FF5722] hover:underline cursor-pointer"
+                >
+                  Change
+                </button>
               )}
             </div>
           </div>
         </div>
+      </section>
 
-        {/* Active Speech Engine Route Card */}
-        <div
-          onClick={onNavigateEngines}
-          className="surface-card surface-card-hover rounded-2xl p-5 flex items-center justify-between cursor-pointer transition"
-          title="Configure speech engine in Settings"
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF5722]/15 text-[#FF5722] border border-[#FF5722]/25 shadow-sm shadow-[#FF5722]/20">
-              <Sparkles className="h-5 w-5" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-[11px] font-medium text-slate-400">Speech Engine</span>
-              <span className="text-sm font-semibold text-white">
-                {englishEnginePreference === "whisper"
-                  ? "Whisper Small (English)"
-                  : "Moonshine v2 (Streaming)"}
-              </span>
-              <span className="text-[11px] text-slate-500">
-                {englishEnginePreference === "whisper"
-                  ? "High-accuracy English mode · Whisper CPU inference"
-                  : "165 MB · Real-time word-by-word streaming"}
-              </span>
-            </div>
+      {/* Recent Dictations */}
+      <section className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-xs font-medium text-[#A1A1AA]">
+            <Clock className="h-3.5 w-3.5 text-[#6E6E78]" />
+            <span>Recent dictations</span>
           </div>
-
-          <span className="text-xs text-[#FF5722] font-semibold">Switch</span>
+          {onNavigateHistory && (
+            <button
+              type="button"
+              onClick={onNavigateHistory}
+              className="text-xs font-medium text-[#FF5722] hover:underline cursor-pointer"
+            >
+              View all
+            </button>
+          )}
         </div>
 
-        {/* Global Typing Shortcut Card */}
-        <div
-          onClick={onNavigateShortcut}
-          className="surface-card surface-card-hover rounded-2xl p-5 flex flex-col gap-3 cursor-pointer transition"
-          title="Click to change global shortcut in Settings"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Keyboard className="h-4 w-4 text-[#FF5722]" />
-              <span className="text-xs font-semibold text-white">
-                Global voice typing
-              </span>
-            </div>
-            <div className="flex items-center gap-1 font-mono text-xs font-semibold text-white">
-              {shortcutInfo.parts.map((part, idx) => (
-                <span key={`${part}-${idx}`} className="inline-flex items-center gap-1">
-                  {idx > 0 && <span className="text-slate-400 font-bold">+</span>}
-                  <kbd className="vf-keycap">{part}</kbd>
-                </span>
-              ))}
-            </div>
+        {recentItems.length === 0 ? (
+          <div className="rounded-[8px] border border-[#2A2A30] bg-[#1E1E22] py-6 text-center text-xs text-[#6E6E78]">
+            No recent transcripts yet. Dictate above or anywhere on your desktop.
           </div>
-          <div className="flex items-end justify-between gap-3">
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              {shortcutInfo.description}
-            </p>
-            <span className="text-[11px] font-semibold text-[#FF5722] shrink-0">Change</span>
+        ) : (
+          <div className="rounded-[8px] border border-[#2A2A30] bg-[#1E1E22] divide-y divide-[#2A2A30]">
+            {recentItems.map((item) => (
+              <div
+                key={item.id}
+                className="flex items-start justify-between gap-4 px-4 py-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 text-[11px] text-[#6E6E78]">
+                    <span className="font-mono tabular-nums">
+                      {new Date(item.timestamp).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </span>
+                    <span className="font-mono tabular-nums">{item.wordCount}w</span>
+                    {item.appliedMode && item.appliedMode !== "Global" && (
+                      <span className="rounded-[4px] border border-[#2A2A30] bg-[#111113] px-1.5 py-0.2 text-[10px] text-[#A1A1AA]">
+                        {item.appliedMode}
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-[#F4F4F6] line-clamp-2 leading-relaxed">
+                    {item.text}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleCopyItem(item)}
+                  className="rounded-[6px] border border-[#2A2A30] bg-[#111113] hover:border-[#3B3B44] p-1.5 text-[#A1A1AA] hover:text-[#F4F4F6] cursor-pointer shrink-0"
+                  title="Copy text"
+                >
+                  {copiedId === item.id ? (
+                    <Check className="h-3 w-3 text-[#10B981]" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                </button>
+              </div>
+            ))}
           </div>
-        </div>
-      </div>
+        )}
+      </section>
     </div>
   );
 }

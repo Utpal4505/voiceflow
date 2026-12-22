@@ -9,11 +9,18 @@ import {
 } from '@nestjs/websockets';
 import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
-import { SessionService } from '../session/session.service.js';
+import { SessionService, type RecordingSession } from '../session/session.service.js';
 import { TranscriptionService } from '../transcription/transcription.service.js';
 import { ModelsService } from '../models/models.service.js';
 import { HardwareService } from '../transcription/hardware.service.js';
-import { WhisperModelId } from '@voiceflow/contracts';
+import { OutputPipelineService } from '../transcription/output-pipeline.service.js';
+import {
+  AppContextPayload,
+  AppModeRule,
+  OutputCleanupConfig,
+  PerformanceMetrics,
+  WhisperModelId,
+} from '@voiceflow/contracts';
 
 interface SessionStartPayload {
   sessionId: string;
@@ -22,6 +29,9 @@ interface SessionStartPayload {
   sampleRate?: number;
   language?: string;
   prompt?: string;
+  outputConfig?: Partial<OutputCleanupConfig>;
+  appContext?: Partial<AppContextPayload>;
+  appModeRules?: AppModeRule[];
 }
 
 interface AudioChunkPayload {
@@ -58,7 +68,30 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private readonly transcriptionService: TranscriptionService,
     private readonly modelsService: ModelsService,
     private readonly hardwareService: HardwareService,
+    private readonly outputPipelineService: OutputPipelineService,
   ) {}
+
+  private emitFinalTranscript(
+    client: Socket,
+    session: RecordingSession,
+    rawText: string,
+    metrics?: PerformanceMetrics,
+  ): void {
+    const processed = this.outputPipelineService.process(
+      rawText,
+      session.outputConfig,
+      session.appContext,
+      session.appModeRules,
+    );
+    client.emit('final_transcript', {
+      sessionId: session.id,
+      text: processed.text,
+      rawText: processed.rawText,
+      appliedMode: processed.appliedMode,
+      isFinal: true,
+      metrics,
+    });
+  }
 
   handleConnection(client: Socket): void {
     this.logger.log(`Desktop client connected: ${client.id}`);
@@ -124,6 +157,9 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
       {
         language: payload.language,
         prompt: payload.prompt,
+        outputConfig: payload.outputConfig,
+        appContext: payload.appContext,
+        appModeRules: payload.appModeRules,
       },
     );
 
@@ -233,17 +269,12 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
         const byteRate = (session.sampleRate * 16) / 8;
         const audioDurationMs = byteRate > 0 ? Math.round((session.totalBytes / byteRate) * 1000) : 0;
         this.logger.log(`[Moonshine Finalize] Done for ${session.id}: "${text}"`);
-        client.emit('final_transcript', {
-          sessionId: session.id,
-          text,
-          isFinal: true,
-          metrics: {
-            audioDurationMs,
-            inferenceDurationMs: 0,
-            rtf: 0,
-            engineTier: 'cpu-avx2',
-            modelId: session.modelId,
-          },
+        this.emitFinalTranscript(client, session, text, {
+          audioDurationMs,
+          inferenceDurationMs: 0,
+          rtf: 0,
+          engineTier: 'cpu-avx2',
+          modelId: session.modelId,
         });
         return;
       } catch (err: unknown) {
@@ -279,12 +310,7 @@ export class AudioGateway implements OnGatewayConnection, OnGatewayDisconnect {
       );
 
       this.logger.log(`[Finalize] Done for ${session.id}: "${result.text}" (RTF: ${result.metrics?.rtf ?? 'N/A'})`);
-      client.emit('final_transcript', {
-        sessionId: session.id,
-        text: result.text,
-        isFinal: true,
-        metrics: result.metrics,
-      });
+      this.emitFinalTranscript(client, session, result.text, result.metrics);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       if (!msg.toLowerCase().includes('abort')) {

@@ -15,7 +15,6 @@ import {
   Languages,
   Mic,
   Power,
-  Radio,
   RefreshCw,
   RotateCcw,
   Sliders,
@@ -44,8 +43,7 @@ export type SettingsSection =
   | "hardware";
 
 interface Props {
-  initialSection?: SettingsSection;
-  onSectionChange?: (section: SettingsSection) => void;
+  activeSection: SettingsSection;
   autostartEnabled: boolean;
   onToggleAutostart: () => void;
   hardwareProfile?: {
@@ -110,7 +108,7 @@ function ActiveMicTester({ onStop }: { onStop: () => void }) {
   const volumePercent = Math.round(volume * 100);
 
   return (
-    <div className="rounded-xl border border-white/[0.08] bg-[#141414] p-4 flex flex-col gap-3">
+    <div className="rounded-[8px] border border-[#2A2A30] bg-[#111113] p-4 flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span
@@ -130,7 +128,7 @@ function ActiveMicTester({ onStop }: { onStop: () => void }) {
         <button
           type="button"
           onClick={onStop}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.05] hover:bg-white/[0.1] px-2.5 py-1 text-xs font-medium text-slate-200 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#2A2A30] bg-white/[0.05] hover:bg-white/[0.1] px-2.5 py-1 text-xs font-medium text-slate-200 transition cursor-pointer"
         >
           <Square className="h-3 w-3 fill-current text-[#FF5722]" />
           <span>Stop test</span>
@@ -146,7 +144,7 @@ function ActiveMicTester({ onStop }: { onStop: () => void }) {
               trackMicrophoneSettingsOpened({ source: "main_window" });
               invoke("open_microphone_settings").catch(() => {});
             }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3 py-1.5 text-xs font-medium text-white transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-[6px] bg-[#FF5722] hover:bg-[#E64A19] px-3 py-1.5 text-xs font-medium text-white transition cursor-pointer"
           >
             <ExternalLink className="h-3.5 w-3.5" />
             <span>Open system settings</span>
@@ -154,7 +152,7 @@ function ActiveMicTester({ onStop }: { onStop: () => void }) {
         </div>
       ) : (
         <>
-          <div className="flex h-3 w-full gap-1 rounded-md bg-[#0E1015] p-1 border border-white/[0.05]">
+          <div className="flex h-3 w-full gap-1 rounded-md bg-[#111113] p-1 border border-white/[0.05]">
             {Array.from({ length: segments }).map((_, i) => {
               const isLit = isRecording && i < litCount;
               const tone = !isLit
@@ -183,8 +181,7 @@ function ActiveMicTester({ onStop }: { onStop: () => void }) {
 }
 
 export default function SettingsView({
-  initialSection = "speech",
-  onSectionChange,
+  activeSection,
   autostartEnabled,
   onToggleAutostart,
   hardwareProfile,
@@ -223,7 +220,6 @@ export default function SettingsView({
     resetEnrollment,
   } = useSettingsStore();
 
-  const [activeSection, setActiveSection] = useState<SettingsSection>(initialSection);
   const [isTestingMic, setIsTestingMic] = useState(false);
   const [isCalibrateOpen, setIsCalibrateOpen] = useState(false);
   const [isRecordingShortcut, setIsRecordingShortcut] = useState(false);
@@ -233,10 +229,6 @@ export default function SettingsView({
     "idle" | "checking" | "up-to-date" | "available" | "error"
   >("idle");
   const [availableVersion, setAvailableVersion] = useState<string | null>(null);
-
-  useEffect(() => {
-    setActiveSection(initialSection);
-  }, [initialSection]);
 
   useEffect(() => {
     refreshDevices();
@@ -300,11 +292,6 @@ export default function SettingsView({
     };
   }, [isRecordingShortcut, setGlobalShortcut]);
 
-  function selectSection(section: SettingsSection) {
-    setActiveSection(section);
-    onSectionChange?.(section);
-  }
-
   const handleCheckForUpdates = async () => {
     if (updateStatus === "checking") return;
     setUpdateStatus("checking");
@@ -339,37 +326,10 @@ export default function SettingsView({
   const shortcut = getShortcutDisplay(globalShortcut);
   const defaultShortcut = getDefaultShortcutString();
 
-  const installedStorageMb = models
-    .filter((m) => m.installed)
-    .reduce((sum, m) => sum + m.sizeMb, 0);
-
   const moonshineModel = models.find((m) => m.id === "moonshine-small-streaming");
   const whisperEnglishModel = models.find((m) => m.id === "small.en-q5_1");
   const moonshineProgress = downloadProgressMap["moonshine-small-streaming"];
   const whisperProgress = downloadProgressMap["small.en-q5_1"];
-
-  const sections: Array<{
-    id: SettingsSection;
-    label: string;
-    icon: typeof Languages;
-    badge?: "listening" | "update";
-  }> = [
-    { id: "speech", label: "Speech & Engine", icon: Languages },
-    { id: "audio", label: "Audio & Mic", icon: Mic },
-    {
-      id: "wake-word",
-      label: "Wake Word",
-      icon: Radio,
-      badge: wakeWordEnabled ? "listening" : undefined,
-    },
-    { id: "system", label: "System & Shortcut", icon: Sliders },
-    {
-      id: "hardware",
-      label: "Hardware & Updates",
-      icon: Cpu,
-      badge: updateStatus === "available" ? "update" : undefined,
-    },
-  ];
 
   const isPhraseEnrolled =
     wakeWordPhrase === "hey_flow" ? enrollmentInfo.hasHeyFlow : enrollmentInfo.hasHeyVoiceflow;
@@ -383,68 +343,12 @@ export default function SettingsView({
       : "Balanced";
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 md:flex-row md:gap-8 select-none pb-8">
-      {/* Left Navigation Rail */}
-      <aside className="flex w-full shrink-0 flex-col justify-between md:w-56 md:border-r md:border-white/[0.06] md:pr-6">
-        <div className="flex flex-col gap-1">
-          <div className="px-3 pb-2">
-            <h1 className="text-base font-semibold tracking-tight text-white">Settings</h1>
-            <p className="text-xs text-slate-400">Dictation, audio, and system setup</p>
-          </div>
-
-          <nav className="flex flex-row gap-1 overflow-x-auto md:flex-col" aria-label="Settings categories">
-            {sections.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => selectSection(item.id)}
-                  className={`flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
-                    isActive
-                      ? "bg-white/[0.08] text-white font-semibold"
-                      : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Icon className={`h-4 w-4 ${isActive ? "text-[#FF5722]" : "text-slate-500"}`} />
-                    <span>{item.label}</span>
-                  </span>
-
-                  {item.badge === "listening" && (
-                    <span
-                      className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-medium text-emerald-400"
-                      title="Wake word is actively listening"
-                    >
-                      On
-                    </span>
-                  )}
-                  {item.badge === "update" && (
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#FF5722]" title="Update ready" />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Quiet Version & Storage Summary */}
-        <div className="hidden md:flex flex-col gap-1 border-t border-white/[0.06] px-3 pt-4 mt-8 text-[11px] text-slate-500">
-          <span className="font-mono text-slate-400">VoiceFlow v0.4.0</span>
-          <span>
-            {installedStorageMb >= 1000
-              ? `${(installedStorageMb / 1000).toFixed(1)} GB models on disk`
-              : `${installedStorageMb} MB models on disk`}
-          </span>
-        </div>
-      </aside>
-
-      {/* Right Focused Content Workspace */}
-      <div className="flex-1 min-w-0 max-w-3xl">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 select-none pb-8">
+      {/* Focused Content Workspace */}
+      <div className="flex-1 min-w-0">
         {activeSection === "speech" && (
           <div className="flex flex-col gap-6">
-            <div className="border-b border-white/[0.08] pb-4">
+            <div className="border-b border-[#2A2A30] pb-4">
               <h2 className="text-lg font-semibold tracking-tight text-white">Speech & Engine</h2>
               <p className="mt-1 text-xs text-slate-400">
                 Choose your local English speech engine and dictation behavior.
@@ -463,10 +367,10 @@ export default function SettingsView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Engine 1: Moonshine v2 Streaming */}
                 <div
-                  className={`flex flex-col justify-between gap-4 rounded-xl border p-4 transition ${
+                  className={`flex flex-col justify-between gap-4 rounded-[8px] border p-4 transition ${
                     englishEnginePreference === "auto"
                       ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
-                      : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
+                      : "border-[#2A2A30] bg-[#1E1E22] hover:border-white/[0.16]"
                   }`}
                 >
                   <button
@@ -502,7 +406,7 @@ export default function SettingsView({
                     </div>
                   </button>
 
-                  <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+                  <div className="flex items-center justify-between gap-2 border-t border-[#2A2A30] pt-3">
                     {typeof moonshineProgress === "number" ? (
                       <div className="flex items-center gap-2 w-full">
                         <div className="h-1.5 flex-1 rounded-full bg-white/[0.08] overflow-hidden">
@@ -524,7 +428,7 @@ export default function SettingsView({
                       <button
                         type="button"
                         onClick={() => onDownloadModel("moonshine-small-streaming")}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF5722]/35 bg-[#FF5722]/15 hover:bg-[#FF5722] px-3 py-1 text-xs font-medium text-[#FF7A50] hover:text-white transition cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#FF5722]/35 bg-[#FF5722]/15 hover:bg-[#FF5722] px-3 py-1 text-xs font-medium text-[#FF7A50] hover:text-white transition cursor-pointer"
                       >
                         <Download className="h-3 w-3" />
                         <span>Download (165 MB)</span>
@@ -535,10 +439,10 @@ export default function SettingsView({
 
                 {/* Engine 2: Whisper Small English */}
                 <div
-                  className={`flex flex-col justify-between gap-4 rounded-xl border p-4 transition ${
+                  className={`flex flex-col justify-between gap-4 rounded-[8px] border p-4 transition ${
                     englishEnginePreference === "whisper"
                       ? "border-[#FF5722]/70 bg-[#FF5722]/[0.09]"
-                      : "border-white/[0.08] bg-[#181818] hover:border-white/[0.16]"
+                      : "border-[#2A2A30] bg-[#1E1E22] hover:border-white/[0.16]"
                   }`}
                 >
                   <button
@@ -578,7 +482,7 @@ export default function SettingsView({
                     </div>
                   </button>
 
-                  <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-3">
+                  <div className="flex items-center justify-between gap-2 border-t border-[#2A2A30] pt-3">
                     {typeof whisperProgress === "number" ? (
                       <div className="flex items-center gap-2 w-full">
                         <div className="h-1.5 flex-1 rounded-full bg-white/[0.08] overflow-hidden">
@@ -600,7 +504,7 @@ export default function SettingsView({
                         <button
                           type="button"
                           onClick={() => onDeleteModel("small.en-q5_1")}
-                          className="rounded-lg p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-400 transition cursor-pointer"
+                          className="rounded-[6px] p-1.5 text-slate-500 hover:bg-red-500/10 hover:text-red-400 transition cursor-pointer"
                           title="Remove Whisper Small weights (185 MB)"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -610,7 +514,7 @@ export default function SettingsView({
                       <button
                         type="button"
                         onClick={() => onDownloadModel("small.en-q5_1")}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#FF5722]/35 bg-[#FF5722]/15 hover:bg-[#FF5722] px-3 py-1 text-xs font-medium text-[#FF7A50] hover:text-white transition cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#FF5722]/35 bg-[#FF5722]/15 hover:bg-[#FF5722] px-3 py-1 text-xs font-medium text-[#FF7A50] hover:text-white transition cursor-pointer"
                       >
                         <Download className="h-3 w-3" />
                         <span>Download (185 MB)</span>
@@ -622,7 +526,7 @@ export default function SettingsView({
             </div>
 
             {/* Cohesive Behavior Control Group */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#181818] divide-y divide-white/[0.06]">
+            <div className="rounded-[8px] border border-[#2A2A30] bg-[#1E1E22] divide-y divide-[#2A2A30]">
               {/* Auto-Submit Pause Delay */}
               <div className="flex flex-col gap-3 p-4">
                 <div className="flex items-center justify-between gap-4">
@@ -648,7 +552,7 @@ export default function SettingsView({
                     step="200"
                     value={autoSubmitDelayMs}
                     onChange={(e) => setAutoSubmitDelayMs(Number(e.target.value))}
-                    className="w-full h-1.5 bg-white/[0.12] rounded-lg appearance-none cursor-pointer accent-[#FF5722]"
+                    className="w-full h-1.5 bg-white/[0.12] rounded-[6px] appearance-none cursor-pointer accent-[#FF5722]"
                     aria-label="Auto-submit pause delay"
                   />
                   <div className="flex justify-between text-[11px] text-slate-500">
@@ -704,7 +608,7 @@ export default function SettingsView({
                     {["Open VS Code", "Open github dot com", "Search YouTube for lo-fi", "Lock my screen"].map((sample) => (
                       <span
                         key={sample}
-                        className="rounded-md border border-white/[0.08] bg-[#141414] px-2 py-0.5 text-slate-300"
+                        className="rounded-md border border-[#2A2A30] bg-[#111113] px-2 py-0.5 text-slate-300"
                       >
                         &ldquo;{sample}&rdquo;
                       </span>
@@ -718,14 +622,14 @@ export default function SettingsView({
 
         {activeSection === "audio" && (
           <div className="flex flex-col gap-6">
-            <div className="border-b border-white/[0.08] pb-4">
+            <div className="border-b border-[#2A2A30] pb-4">
               <h2 className="text-lg font-semibold tracking-tight text-white">Audio & Microphone</h2>
               <p className="mt-1 text-xs text-slate-400">
                 Select your input device and verify your voice signal reaches the engine cleanly.
               </p>
             </div>
 
-            <div className="rounded-xl border border-white/[0.08] bg-[#1D1D20] divide-y divide-white/[0.06]">
+            <div className="rounded-[8px] border border-[#2A2A30] bg-[#1E1E22] divide-y divide-[#2A2A30]">
               <div className="flex flex-col gap-2.5 p-4">
                 <div className="flex items-center justify-between">
                   <label htmlFor="settings-mic-select" className="text-sm font-medium text-white">
@@ -749,7 +653,7 @@ export default function SettingsView({
                       setSelectedDeviceId(e.target.value);
                       trackSettingsChanged("microphone_device", e.target.value);
                     }}
-                    className="w-full appearance-none rounded-xl border border-white/[0.1] bg-[#131315] px-3.5 py-2.5 pr-9 text-xs text-slate-100 outline-none transition focus:border-[#FF5722] cursor-pointer"
+                    className="w-full appearance-none rounded-[8px] border border-[#2A2A30] bg-[#111113] px-3.5 py-2.5 pr-9 text-xs text-slate-100 outline-none transition focus:border-[#FF5722] cursor-pointer"
                   >
                     <option value="default">Default System Microphone</option>
                     {availableDevices
@@ -777,7 +681,7 @@ export default function SettingsView({
                     <button
                       type="button"
                       onClick={() => setIsTestingMic(true)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer active:scale-95 shrink-0"
+                      className="inline-flex items-center gap-1.5 rounded-[6px] bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer active:scale-95 shrink-0"
                     >
                       <Mic className="h-3.5 w-3.5" />
                       <span>Test microphone</span>
@@ -802,7 +706,7 @@ export default function SettingsView({
                       trackMicrophoneSettingsOpened({ source: "main_window" });
                       invoke("open_microphone_settings").catch(() => {});
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#131315] hover:bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 transition cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#2A2A30] bg-[#111113] hover:bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-slate-200 transition cursor-pointer shrink-0"
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
                     <span>Open privacy settings</span>
@@ -815,11 +719,11 @@ export default function SettingsView({
 
         {activeSection === "wake-word" && (
           <div className="flex flex-col gap-6">
-            <div className="flex items-start justify-between gap-4 border-b border-white/[0.08] pb-4">
+            <div className="flex items-start justify-between gap-4 border-b border-[#2A2A30] pb-4">
               <div>
                 <div className="flex items-center gap-2.5">
                   <h2 className="text-lg font-semibold tracking-tight text-white">Wake Word</h2>
-                  <span className="rounded-md border border-white/[0.1] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                  <span className="rounded-md border border-[#2A2A30] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
                     Beta
                   </span>
                   {wakeWordEnabled && (
@@ -858,10 +762,10 @@ export default function SettingsView({
                           key={item.id}
                           type="button"
                           onClick={() => setWakeWordPhrase(item.id)}
-                          className={`rounded-xl border py-2.5 px-3 text-xs font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
+                          className={`rounded-[8px] border py-2.5 px-3 text-xs font-medium transition cursor-pointer focus-visible:outline-2 focus-visible:outline-[#FF5722] ${
                             selected
                               ? "border-[#FF5722]/70 bg-[#FF5722]/15 text-white font-semibold"
-                              : "border-white/[0.08] bg-[#181818] text-slate-300 hover:border-white/[0.16] hover:text-white"
+                              : "border-[#2A2A30] bg-[#1E1E22] text-slate-300 hover:border-white/[0.16] hover:text-white"
                           }`}
                         >
                           {item.label}
@@ -892,7 +796,7 @@ export default function SettingsView({
                     step="0.05"
                     value={wakeWordSensitivity}
                     onChange={(e) => setWakeWordSensitivity(parseFloat(e.target.value))}
-                    className="w-full h-1.5 bg-white/[0.12] rounded-lg appearance-none cursor-pointer accent-[#FF5722]"
+                    className="w-full h-1.5 bg-white/[0.12] rounded-[6px] appearance-none cursor-pointer accent-[#FF5722]"
                   />
                   <div className="flex justify-between text-[11px] text-slate-500">
                     <span>Fewer false triggers</span>
@@ -922,7 +826,7 @@ export default function SettingsView({
                   </div>
 
                   {isPhraseEnrolled ? (
-                    <div className="flex items-center justify-between rounded-xl border border-emerald-500/25 bg-emerald-500/[0.07] p-3.5">
+                    <div className="flex items-center justify-between rounded-[8px] border border-emerald-500/25 bg-emerald-500/[0.07] p-3.5">
                       <div className="text-xs text-emerald-200">
                         Voice enrolled and calibrated for faster, more accurate wake detection.
                       </div>
@@ -930,21 +834,21 @@ export default function SettingsView({
                         <button
                           type="button"
                           onClick={() => setIsCalibrateOpen(true)}
-                          className="rounded-lg border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] px-3 py-1.5 text-xs font-medium text-white transition cursor-pointer"
+                          className="rounded-[6px] border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] px-3 py-1.5 text-xs font-medium text-white transition cursor-pointer"
                         >
                           Retrain
                         </button>
                         <button
                           type="button"
                           onClick={() => resetEnrollment(wakeWordPhrase)}
-                          className="rounded-lg bg-red-500/15 hover:bg-red-500/25 px-3 py-1.5 text-xs font-medium text-red-300 transition cursor-pointer"
+                          className="rounded-[6px] bg-red-500/15 hover:bg-red-500/25 px-3 py-1.5 text-xs font-medium text-red-300 transition cursor-pointer"
                         >
                           Reset
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-[#FF5722]/30 bg-[#FF5722]/[0.08] p-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-[8px] border border-[#FF5722]/30 bg-[#FF5722]/[0.08] p-4">
                       <div className="flex items-start gap-2.5">
                         <Sparkles className="h-4 w-4 text-[#FF5722] shrink-0 mt-0.5" />
                         <div className="text-xs text-slate-200 leading-relaxed">
@@ -954,7 +858,7 @@ export default function SettingsView({
                       <button
                         type="button"
                         onClick={() => setIsCalibrateOpen(true)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer shrink-0 active:scale-95"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-[6px] bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer shrink-0 active:scale-95"
                       >
                         <Mic className="h-3.5 w-3.5" />
                         <span>Train my voice</span>
@@ -964,7 +868,7 @@ export default function SettingsView({
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-white/[0.06] bg-[#141414] p-4 text-xs text-slate-400">
+              <div className="rounded-[8px] border border-[#2A2A30] bg-[#111113] p-4 text-xs text-slate-400">
                 Wake word listening is currently off. Turn it on above to choose a trigger phrase, tune sensitivity, or train your personal voice profile.
               </div>
             )}
@@ -973,14 +877,14 @@ export default function SettingsView({
 
         {activeSection === "system" && (
           <div className="flex flex-col gap-6">
-            <div className="border-b border-white/[0.08] pb-4">
+            <div className="border-b border-[#2A2A30] pb-4">
               <h2 className="text-lg font-semibold tracking-tight text-white">System & Shortcut</h2>
               <p className="mt-1 text-xs text-slate-400">
                 Manage startup behavior, privacy metrics, and your global voice typing hotkey.
               </p>
             </div>
 
-            <div className="rounded-xl border border-white/[0.08] bg-[#1D1D20] divide-y divide-white/[0.06]">
+            <div className="rounded-[8px] border border-[#2A2A30] bg-[#1E1E22] divide-y divide-[#2A2A30]">
               {/* Start on Boot */}
               <div className="flex items-start justify-between gap-4 p-4">
                 <div className="flex items-start gap-3">
@@ -1053,10 +957,10 @@ export default function SettingsView({
                         setShortcutSavedFeedback(false);
                         setIsRecordingShortcut((prev) => !prev);
                       }}
-                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
+                      className={`rounded-[6px] border px-3 py-1.5 text-xs font-medium transition cursor-pointer ${
                         isRecordingShortcut
                           ? "border-[#FF5722]/60 bg-[#FF5722]/15 text-[#FF7A50]"
-                          : "border-white/[0.1] bg-[#141414] hover:bg-white/[0.08] text-slate-200"
+                          : "border-[#2A2A30] bg-[#111113] hover:bg-white/[0.08] text-slate-200"
                       }`}
                     >
                       {isRecordingShortcut ? "Cancel (Esc)" : "Change"}
@@ -1080,7 +984,7 @@ export default function SettingsView({
                           }
                         }}
                         title={`Reset to default (${defaultShortcut})`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/[0.08] bg-[#141414] hover:bg-white/[0.08] px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200 transition cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-[6px] border border-[#2A2A30] bg-[#111113] hover:bg-white/[0.08] px-2.5 py-1.5 text-xs text-slate-400 hover:text-slate-200 transition cursor-pointer"
                       >
                         <RotateCcw className="h-3 w-3" />
                         <span>Reset</span>
@@ -1090,7 +994,7 @@ export default function SettingsView({
                 </div>
 
                 {isRecordingShortcut && (
-                  <div className="ml-7 rounded-lg border border-[#FF5722]/40 bg-[#FF5722]/[0.08] px-3 py-2 text-xs text-[#FF8A65] flex items-center justify-between gap-2">
+                  <div className="ml-7 rounded-[6px] border border-[#FF5722]/40 bg-[#FF5722]/[0.08] px-3 py-2 text-xs text-[#FF8A65] flex items-center justify-between gap-2">
                     <span>
                       Press your new key combination (e.g.{" "}
                       <span className="font-mono text-white">
@@ -1105,7 +1009,7 @@ export default function SettingsView({
                 )}
 
                 {shortcutError && (
-                  <div className="ml-7 rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300 flex items-center gap-2">
+                  <div className="ml-7 rounded-[6px] border border-red-500/35 bg-red-500/10 px-3 py-2 text-xs text-red-300 flex items-center gap-2">
                     <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-400" />
                     <span>{shortcutError}</span>
                   </div>
@@ -1126,7 +1030,7 @@ export default function SettingsView({
 
         {activeSection === "hardware" && (
           <div className="flex flex-col gap-6">
-            <div className="border-b border-white/[0.08] pb-4">
+            <div className="border-b border-[#2A2A30] pb-4">
               <h2 className="text-lg font-semibold tracking-tight text-white">Hardware & Updates</h2>
               <p className="mt-1 text-xs text-slate-400">
                 Detected local compute profile and application version management.
@@ -1134,8 +1038,8 @@ export default function SettingsView({
             </div>
 
             {/* Hardware Diagnostic Console */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#141414] overflow-hidden">
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 text-xs">
+            <div className="rounded-[8px] border border-[#2A2A30] bg-[#111113] overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[#2A2A30] px-4 py-3 text-xs">
                 <span className="flex items-center gap-2 text-slate-400">
                   <Cpu className="h-3.5 w-3.5 text-slate-500" />
                   Processor
@@ -1145,7 +1049,7 @@ export default function SettingsView({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 text-xs">
+              <div className="flex items-center justify-between border-b border-[#2A2A30] px-4 py-3 text-xs">
                 <span className="flex items-center gap-2 text-slate-400">
                   <Zap className="h-3.5 w-3.5 text-[#FF5722]" />
                   Acceleration
@@ -1156,7 +1060,7 @@ export default function SettingsView({
                 </span>
               </div>
 
-              <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 text-xs">
+              <div className="flex items-center justify-between border-b border-[#2A2A30] px-4 py-3 text-xs">
                 <span className="flex items-center gap-2 text-slate-400">
                   <Sliders className="h-3.5 w-3.5 text-slate-500" />
                   Worker threads
@@ -1182,7 +1086,7 @@ export default function SettingsView({
             <div className="h-px bg-white/[0.06]" />
 
             {/* Software Updates */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#1D1D20] p-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="rounded-[8px] border border-[#2A2A30] bg-[#1E1E22] p-4 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <div className="text-sm font-medium text-white">VoiceFlow Desktop</div>
                 <p className="mt-0.5 text-xs text-slate-400">
@@ -1195,7 +1099,7 @@ export default function SettingsView({
                   <button
                     type="button"
                     onClick={handleCheckForUpdates}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#131315] hover:bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-slate-200 transition cursor-pointer active:scale-95"
+                    className="inline-flex items-center gap-1.5 rounded-[6px] border border-[#2A2A30] bg-[#111113] hover:bg-white/[0.06] px-3.5 py-2 text-xs font-medium text-slate-200 transition cursor-pointer active:scale-95"
                   >
                     <RefreshCw className="h-3.5 w-3.5 text-slate-400" />
                     <span>Check for updates</span>
@@ -1203,14 +1107,14 @@ export default function SettingsView({
                 )}
 
                 {updateStatus === "checking" && (
-                  <div className="inline-flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#131315] px-3.5 py-2 text-xs text-slate-300">
+                  <div className="inline-flex items-center gap-2 rounded-[6px] border border-[#2A2A30] bg-[#111113] px-3.5 py-2 text-xs text-slate-300">
                     <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#FF5722]" />
                     <span>Checking for updates…</span>
                   </div>
                 )}
 
                 {updateStatus === "up-to-date" && (
-                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-400">
+                  <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-emerald-500/25 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-400">
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     <span>You are up to date</span>
                   </div>
@@ -1220,7 +1124,7 @@ export default function SettingsView({
                   <button
                     type="button"
                     onClick={() => onOpenUpdateModal?.()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer active:scale-95"
+                    className="inline-flex items-center gap-1.5 rounded-[6px] bg-[#FF5722] hover:bg-[#E64A19] px-3.5 py-2 text-xs font-semibold text-white transition cursor-pointer active:scale-95"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>Install update ({availableVersion})</span>
@@ -1228,7 +1132,7 @@ export default function SettingsView({
                 )}
 
                 {updateStatus === "error" && (
-                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-300">
+                  <div className="inline-flex items-center gap-1.5 rounded-[6px] border border-red-500/25 bg-red-500/10 px-3.5 py-2 text-xs font-medium text-red-300">
                     <AlertCircle className="h-3.5 w-3.5 text-red-400" />
                     <span>Update check unavailable</span>
                   </div>

@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { io, Socket } from "socket.io-client";
-import { SessionState, ModelInfo, WhisperModelId, HardwareProfile, PerformanceMetrics } from "@voiceflow/contracts";
+import {
+  AppContextPayload,
+  AppModeRule,
+  HardwareProfile,
+  ModelInfo,
+  OutputCleanupConfig,
+  PerformanceMetrics,
+  SessionState,
+  WhisperModelId,
+} from "@voiceflow/contracts";
 import { trackEngineError } from "../lib/telemetry";
 
 export type ConnectionStatus = "connected" | "connecting" | "disconnected" | "error";
@@ -8,6 +17,8 @@ export type ConnectionStatus = "connected" | "connecting" | "disconnected" | "er
 export interface TranscriptData {
   sessionId: string;
   text: string;
+  rawText?: string;
+  appliedMode?: string;
   isFinal: boolean;
   metrics?: PerformanceMetrics;
 }
@@ -24,6 +35,9 @@ export interface StartSessionOptions {
   enginePreference?: "auto" | "whisper";
   language?: string;
   prompt?: string;
+  outputConfig?: Partial<OutputCleanupConfig>;
+  appContext?: Partial<AppContextPayload>;
+  appModeRules?: AppModeRule[];
 }
 
 export function useWebSocket(serverUrl = "http://localhost:3001") {
@@ -158,6 +172,9 @@ export function useWebSocket(serverUrl = "http://localhost:3001") {
         sampleRate: 16000,
         language: opts.language,
         prompt: opts.prompt,
+        outputConfig: opts.outputConfig,
+        appContext: opts.appContext,
+        appModeRules: opts.appModeRules,
       });
     },
     []

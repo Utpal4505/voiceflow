@@ -3,6 +3,12 @@ import { AudioDevice, getAudioInputDevices, onAudioDeviceChange } from "../utils
 import { isTelemetryEnabled, setTelemetryEnabled } from "../lib/telemetry";
 import { emit, listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
+import {
+  AppModeRule,
+  DEFAULT_APP_MODE_RULES,
+  DEFAULT_OUTPUT_CLEANUP_CONFIG,
+  OutputCleanupConfig,
+} from "@voiceflow/contracts";
 import { getDefaultShortcutString } from "../utils/platform";
 
 export type WakeWordPhrase = "hey_voiceflow" | "hey_flow" | "both";
@@ -21,6 +27,17 @@ interface EnrollmentInfo {
   heyFlowUpdatedAt: number;
 }
 
+export interface QuietAppsConfig {
+  autoPauseProctored: boolean;
+  autoPauseFullscreen: boolean;
+  excludedApps: string[];
+}
+
+export interface AutoPauseStatus {
+  paused: boolean;
+  reason: string | null;
+}
+
 interface SettingsState {
   selectedDeviceId: string;
   availableDevices: AudioDevice[];
@@ -34,6 +51,10 @@ interface SettingsState {
   globalShortcut: string;
   autoSubmitDelayMs: number;
   autoPasteEnabled: boolean;
+  outputConfig: OutputCleanupConfig;
+  appModeRules: AppModeRule[];
+  quietAppsConfig: QuietAppsConfig;
+  autoPauseStatus: AutoPauseStatus;
 
   setSelectedDeviceId: (id: string) => void;
   setTelemetryEnabled: (enabled: boolean) => void;
@@ -45,6 +66,14 @@ interface SettingsState {
   setGlobalShortcut: (shortcut: string) => Promise<string>;
   setAutoSubmitDelayMs: (delayMs: number) => void;
   setAutoPasteEnabled: (enabled: boolean) => void;
+  setOutputConfig: (partial: Partial<OutputCleanupConfig>) => void;
+  addReplacement: (from: string, to: string) => void;
+  toggleReplacement: (id: string) => void;
+  removeReplacement: (id: string) => void;
+  updateAppModeRule: (id: string, partial: Partial<AppModeRule>) => void;
+  setQuietAppsConfig: (partial: Partial<QuietAppsConfig>) => Promise<void>;
+  addExcludedApp: (appName: string) => Promise<void>;
+  removeExcludedApp: (appName: string) => Promise<void>;
   refreshDevices: () => Promise<void>;
   refreshEnrollment: () => Promise<void>;
   resetEnrollment: (phrase: string) => Promise<void>;
@@ -60,6 +89,37 @@ const STORAGE_KEY_ENGLISH_ENGINE = "voiceflow_english_engine";
 const STORAGE_KEY_SHORTCUT = "voiceflow_global_shortcut";
 const STORAGE_KEY_SUBMIT_DELAY = "voiceflow_auto_submit_delay_ms";
 const STORAGE_KEY_AUTO_PASTE = "voiceflow_auto_paste_enabled";
+const STORAGE_KEY_OUTPUT_CONFIG = "voiceflow_output_config";
+const STORAGE_KEY_APP_MODES = "voiceflow_app_mode_rules";
+
+function loadInitialOutputConfig(): OutputCleanupConfig {
+  if (typeof window === "undefined") return DEFAULT_OUTPUT_CLEANUP_CONFIG;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_OUTPUT_CONFIG);
+    if (!raw) return DEFAULT_OUTPUT_CLEANUP_CONFIG;
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_OUTPUT_CLEANUP_CONFIG,
+      ...parsed,
+      replacements: Array.isArray(parsed?.replacements) ? parsed.replacements : [],
+    };
+  } catch {
+    return DEFAULT_OUTPUT_CLEANUP_CONFIG;
+  }
+}
+
+function loadInitialAppModeRules(): AppModeRule[] {
+  if (typeof window === "undefined") return DEFAULT_APP_MODE_RULES;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_APP_MODES);
+    if (!raw) return DEFAULT_APP_MODE_RULES;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_APP_MODE_RULES;
+    return parsed;
+  } catch {
+    return DEFAULT_APP_MODE_RULES;
+  }
+}
 
 function loadInitialEnglishEngine(): EnglishEnginePreference {
   if (typeof window === "undefined") return "auto";
@@ -127,6 +187,22 @@ function startGlobalDeviceMonitoring() {
     })
     .catch(() => {});
 
+  invoke<QuietAppsConfig>("get_quiet_apps_config")
+    .then((cfg) => {
+      if (cfg) {
+        useSettingsStore.setState({ quietAppsConfig: cfg });
+      }
+    })
+    .catch(() => {});
+
+  invoke<AutoPauseStatus>("get_auto_pause_status")
+    .then((status) => {
+      if (status) {
+        useSettingsStore.setState({ autoPauseStatus: status });
+      }
+    })
+    .catch(() => {});
+
   // 3. Hardware change listener (Bluetooth connects/disconnects, USB mics)
   onAudioDeviceChange(() => {
     console.log("[SettingsStore] Audio hardware change detected, refreshing devices...");
@@ -189,6 +265,32 @@ function startGlobalDeviceMonitoring() {
       }
     }).catch(() => {});
 
+    listen<OutputCleanupConfig>("settings:output-config-changed", (event) => {
+      if (event.payload) {
+        localStorage.setItem(STORAGE_KEY_OUTPUT_CONFIG, JSON.stringify(event.payload));
+        useSettingsStore.setState({ outputConfig: event.payload });
+      }
+    }).catch(() => {});
+
+    listen<AppModeRule[]>("settings:app-modes-changed", (event) => {
+      if (Array.isArray(event.payload)) {
+        localStorage.setItem(STORAGE_KEY_APP_MODES, JSON.stringify(event.payload));
+        useSettingsStore.setState({ appModeRules: event.payload });
+      }
+    }).catch(() => {});
+
+    listen<QuietAppsConfig>("settings:quiet-apps-changed", (event) => {
+      if (event.payload) {
+        useSettingsStore.setState({ quietAppsConfig: event.payload });
+      }
+    }).catch(() => {});
+
+    listen<AutoPauseStatus>("app:auto-pause-changed", (event) => {
+      if (event.payload) {
+        useSettingsStore.setState({ autoPauseStatus: event.payload });
+      }
+    }).catch(() => {});
+
     listen("wake-word:calibration-complete", () => {
       console.log("[SettingsStore] Calibration complete event received, refreshing enrollment info");
       useSettingsStore.getState().refreshEnrollment();
@@ -219,6 +321,17 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   globalShortcut: loadInitialShortcut(),
   autoSubmitDelayMs: loadInitialSubmitDelay(),
   autoPasteEnabled: typeof window !== "undefined" ? localStorage.getItem(STORAGE_KEY_AUTO_PASTE) !== "false" : true,
+  outputConfig: loadInitialOutputConfig(),
+  appModeRules: loadInitialAppModeRules(),
+  quietAppsConfig: {
+    autoPauseProctored: true,
+    autoPauseFullscreen: false,
+    excludedApps: [],
+  },
+  autoPauseStatus: {
+    paused: false,
+    reason: null,
+  },
   enrollmentInfo: {
     hasHeyVoiceflow: false,
     hasHeyFlow: false,
@@ -287,6 +400,114 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     } catch {
       // In browser preview
     }
+  },
+
+  setOutputConfig: (partial: Partial<OutputCleanupConfig>) => {
+    const updated: OutputCleanupConfig = { ...get().outputConfig, ...partial };
+    localStorage.setItem(STORAGE_KEY_OUTPUT_CONFIG, JSON.stringify(updated));
+    set({ outputConfig: updated });
+    try {
+      emit("settings:output-config-changed", updated).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  addReplacement: (from: string, to: string) => {
+    const cleanFrom = from.trim();
+    const cleanTo = to.trim();
+    if (!cleanFrom || !cleanTo) return;
+    const current = get().outputConfig;
+    const updated: OutputCleanupConfig = {
+      ...current,
+      replacements: [
+        { id: crypto.randomUUID(), from: cleanFrom, to: cleanTo, enabled: true },
+        ...current.replacements,
+      ],
+    };
+    localStorage.setItem(STORAGE_KEY_OUTPUT_CONFIG, JSON.stringify(updated));
+    set({ outputConfig: updated });
+    try {
+      emit("settings:output-config-changed", updated).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  toggleReplacement: (id: string) => {
+    const current = get().outputConfig;
+    const updated: OutputCleanupConfig = {
+      ...current,
+      replacements: current.replacements.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r)),
+    };
+    localStorage.setItem(STORAGE_KEY_OUTPUT_CONFIG, JSON.stringify(updated));
+    set({ outputConfig: updated });
+    try {
+      emit("settings:output-config-changed", updated).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  removeReplacement: (id: string) => {
+    const current = get().outputConfig;
+    const updated: OutputCleanupConfig = {
+      ...current,
+      replacements: current.replacements.filter((r) => r.id !== id),
+    };
+    localStorage.setItem(STORAGE_KEY_OUTPUT_CONFIG, JSON.stringify(updated));
+    set({ outputConfig: updated });
+    try {
+      emit("settings:output-config-changed", updated).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  updateAppModeRule: (id: string, partial: Partial<AppModeRule>) => {
+    const updated = get().appModeRules.map((rule) => (rule.id === id ? { ...rule, ...partial } : rule));
+    localStorage.setItem(STORAGE_KEY_APP_MODES, JSON.stringify(updated));
+    set({ appModeRules: updated });
+    try {
+      emit("settings:app-modes-changed", updated).catch(() => {});
+    } catch {
+      // In browser preview
+    }
+  },
+
+  setQuietAppsConfig: async (partial: Partial<QuietAppsConfig>) => {
+    const nextConfig: QuietAppsConfig = {
+      ...get().quietAppsConfig,
+      ...partial,
+    };
+    set({ quietAppsConfig: nextConfig });
+    try {
+      const saved = await invoke<QuietAppsConfig>("set_quiet_apps_config", {
+        config: nextConfig,
+      });
+      set({ quietAppsConfig: saved });
+    } catch {
+      // In browser preview
+    }
+  },
+
+  addExcludedApp: async (appName: string) => {
+    const clean = appName.trim();
+    if (!clean) return;
+    const current = get().quietAppsConfig;
+    if (current.excludedApps.some((a) => a.toLowerCase() === clean.toLowerCase())) {
+      return;
+    }
+    await get().setQuietAppsConfig({
+      excludedApps: [...current.excludedApps, clean],
+    });
+  },
+
+  removeExcludedApp: async (appName: string) => {
+    const current = get().quietAppsConfig;
+    await get().setQuietAppsConfig({
+      excludedApps: current.excludedApps.filter((a) => a !== appName),
+    });
   },
 
   setWakeWordEnabled: async (enabled: boolean) => {

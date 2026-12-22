@@ -3,6 +3,8 @@ import { create } from "zustand";
 export interface HistoryItem {
   id: string;
   text: string;
+  rawText?: string;
+  appliedMode?: string;
   timestamp: number;
   durationMs: number;
   modelId?: string;

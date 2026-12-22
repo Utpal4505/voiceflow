@@ -3,16 +3,20 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppContext {
     pub app_name: String,
+    pub exe_name: String,
     pub window_title: String,
     pub category: String,
+    pub is_fullscreen: bool,
 }
 
 impl Default for AppContext {
     fn default() -> Self {
         Self {
             app_name: "Application".to_string(),
+            exe_name: String::new(),
             window_title: String::new(),
             category: "default".to_string(),
+            is_fullscreen: false,
         }
     }
 }
@@ -20,8 +24,10 @@ impl Default for AppContext {
 pub fn categorize_app(exe_name: &str) -> (&'static str, &'static str) {
     let lower = exe_name.to_lowercase();
 
-    if lower.contains("code") {
+    if lower.contains("code") && !lower.contains("codetantra") {
         ("VS Code", "developer")
+    } else if lower.contains("codetantra") {
+        ("CodeTantra", "default")
     } else if lower.contains("cursor") {
         ("Cursor", "developer")
     } else if lower.contains("devenv") {
@@ -50,8 +56,44 @@ pub fn categorize_app(exe_name: &str) -> (&'static str, &'static str) {
         ("WhatsApp", "chat")
     } else if lower.contains("telegram") {
         ("Telegram", "chat")
+    } else if lower.contains("winword") {
+        ("Microsoft Word", "notes")
+    } else if lower.contains("excel") {
+        ("Microsoft Excel", "default")
+    } else if lower.contains("powerpnt") {
+        ("PowerPoint", "default")
     } else {
         ("Application", "default")
+    }
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn is_hwnd_fullscreen(hwnd: windows_sys::Win32::Foundation::HWND) -> bool {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+
+    unsafe {
+        let mut win_rect = std::mem::zeroed::<RECT>();
+        if GetWindowRect(hwnd, &mut win_rect) == 0 {
+            return false;
+        }
+        let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if monitor.is_null() {
+            return false;
+        }
+        let mut mi = std::mem::zeroed::<MONITORINFO>();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(monitor, &mut mi) == 0 {
+            return false;
+        }
+        let mon = mi.rcMonitor;
+        win_rect.left <= mon.left
+            && win_rect.top <= mon.top
+            && win_rect.right >= mon.right
+            && win_rect.bottom >= mon.bottom
     }
 }
 
@@ -77,6 +119,7 @@ pub fn get_window_context(hwnd: isize) -> AppContext {
         let mut title_buf = vec![0u16; (title_len + 1) as usize];
         let actual_len = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32);
         let window_title = String::from_utf16_lossy(&title_buf[..actual_len as usize]);
+        let is_fullscreen = is_hwnd_fullscreen(hwnd);
 
         let mut pid: u32 = 0;
         GetWindowThreadProcessId(hwnd, &mut pid);
@@ -84,8 +127,10 @@ pub fn get_window_context(hwnd: isize) -> AppContext {
         if pid == 0 {
             return AppContext {
                 app_name: "Application".to_string(),
+                exe_name: String::new(),
                 window_title,
                 category: "default".to_string(),
+                is_fullscreen,
             };
         }
 
@@ -93,8 +138,10 @@ pub fn get_window_context(hwnd: isize) -> AppContext {
         if h_proc.is_null() {
             return AppContext {
                 app_name: "Application".to_string(),
+                exe_name: String::new(),
                 window_title,
                 category: "default".to_string(),
+                is_fullscreen,
             };
         }
 
@@ -106,8 +153,10 @@ pub fn get_window_context(hwnd: isize) -> AppContext {
         if success == 0 {
             return AppContext {
                 app_name: "Application".to_string(),
+                exe_name: String::new(),
                 window_title,
                 category: "default".to_string(),
+                is_fullscreen,
             };
         }
 
@@ -121,8 +170,10 @@ pub fn get_window_context(hwnd: isize) -> AppContext {
 
         AppContext {
             app_name: friendly_name.to_string(),
+            exe_name: exe_file.to_lowercase(),
             window_title,
             category: category.to_string(),
+            is_fullscreen,
         }
     }
 }
@@ -157,8 +208,10 @@ pub fn get_window_context(_hwnd: isize) -> AppContext {
 
         AppContext {
             app_name: friendly_name.to_string(),
+            exe_name: app_name.to_lowercase(),
             window_title: app_name,
             category: category.to_string(),
+            is_fullscreen: false,
         }
     }
 }

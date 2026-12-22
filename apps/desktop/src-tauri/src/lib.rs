@@ -1,6 +1,7 @@
 pub mod autostart;
 pub mod context;
 pub mod insertion;
+pub mod quiet_apps;
 pub mod shortcut_config;
 pub mod window;
 #[cfg(target_os = "windows")]
@@ -23,6 +24,12 @@ pub(crate) fn trigger_toggle_overlay(app: AppHandle) {
 }
 
 pub(crate) fn trigger_wake_word_overlay(app: AppHandle) {
+    let fg_hwnd = get_foreground_window().unwrap_or(0);
+    if quiet_apps::evaluate_foreground_hwnd(&app, fg_hwnd).paused {
+        println!("[WakeWord] Ignored wake word because active app is in Quiet Apps auto-pause");
+        return;
+    }
+
     if let Some(overlay) = app.get_webview_window("overlay") {
         if !is_overlay_window_visible(&overlay) {
             println!("[WakeWord] Triggering show_overlay for hands-free wake word");
@@ -86,13 +93,12 @@ fn make_window_non_activating(hwnd: isize) {
 pub fn show_overlay_window(overlay: &tauri::WebviewWindow) {
     use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
     if let Ok(hwnd) = overlay.hwnd() {
-        make_window_non_activating(hwnd.0 as isize);
         unsafe {
             ShowWindow(hwnd.0 as _, SW_SHOWNOACTIVATE);
         }
+    } else {
+        let _ = overlay.show();
     }
-    let _ = overlay.show();
-    println!("[Rust Overlay] show_overlay_window completed (SW_SHOWNOACTIVATE + Tao show)");
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -136,7 +142,7 @@ pub fn is_overlay_window_visible(overlay: &tauri::WebviewWindow) -> bool {
 }
 
 #[cfg(target_os = "windows")]
-fn is_voiceflow_hwnd(app: &AppHandle, hwnd: isize) -> bool {
+pub(crate) fn is_voiceflow_hwnd(app: &AppHandle, hwnd: isize) -> bool {
     if hwnd == 0 {
         return true;
     }
@@ -158,7 +164,7 @@ fn is_voiceflow_hwnd(app: &AppHandle, hwnd: isize) -> bool {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn is_voiceflow_hwnd(_app: &AppHandle, _hwnd: isize) -> bool {
+pub(crate) fn is_voiceflow_hwnd(_app: &AppHandle, _hwnd: isize) -> bool {
     false
 }
 
@@ -186,6 +192,10 @@ fn toggle_overlay(app: AppHandle) {
         } else {
             let state = app.state::<AppState>();
             let current_hwnd = get_foreground_window();
+            if quiet_apps::evaluate_foreground_hwnd(&app, current_hwnd.unwrap_or(0)).paused {
+                println!("[Rust Overlay] Auto-paused in quiet/proctored app; skipping toggle_overlay");
+                return;
+            }
 
             if let Some(hwnd) = current_hwnd {
                 if !is_voiceflow_hwnd(&app, hwnd) {
@@ -218,9 +228,14 @@ fn toggle_overlay(app: AppHandle) {
 #[tauri::command]
 fn show_overlay(app: AppHandle) {
     println!("[Rust Overlay] show_overlay command called");
+    let current_hwnd = get_foreground_window();
+    if quiet_apps::evaluate_foreground_hwnd(&app, current_hwnd.unwrap_or(0)).paused {
+        println!("[Rust Overlay] Auto-paused in quiet/proctored app; skipping show_overlay");
+        return;
+    }
+
     if let Some(overlay) = app.get_webview_window("overlay") {
         let state = app.state::<AppState>();
-        let current_hwnd = get_foreground_window();
 
         if let Some(hwnd) = current_hwnd {
             if !is_voiceflow_hwnd(&app, hwnd) {
@@ -276,6 +291,28 @@ fn get_active_context(app: AppHandle) -> AppContext {
         Err(_) => 0,
     };
     get_window_context(hwnd)
+}
+
+#[tauri::command]
+fn get_quiet_apps_config() -> quiet_apps::QuietAppsConfig {
+    quiet_apps::get_config()
+}
+
+#[tauri::command]
+fn set_quiet_apps_config(
+    app: AppHandle,
+    config: quiet_apps::QuietAppsConfig,
+) -> Result<quiet_apps::QuietAppsConfig, String> {
+    let saved = quiet_apps::save_config(config)?;
+    let fg_hwnd = get_foreground_window().unwrap_or(0);
+    quiet_apps::evaluate_foreground_hwnd(&app, fg_hwnd);
+    let _ = app.emit("settings:quiet-apps-changed", &saved);
+    Ok(saved)
+}
+
+#[tauri::command]
+fn get_auto_pause_status() -> quiet_apps::AutoPauseStatus {
+    quiet_apps::get_status()
 }
 
 #[tauri::command]
@@ -666,7 +703,10 @@ pub fn run() {
             execute_voice_action,
             get_global_shortcut,
             set_global_shortcut,
-            set_shortcut_recording_paused
+            set_shortcut_recording_paused,
+            get_quiet_apps_config,
+            set_quiet_apps_config,
+            get_auto_pause_status
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

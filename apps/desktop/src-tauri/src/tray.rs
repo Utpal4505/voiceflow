@@ -1,12 +1,13 @@
 use std::sync::Mutex;
 use tauri::{
     menu::{CheckMenuItem, CheckMenuItemBuilder, MenuBuilder, MenuItem, MenuItemBuilder, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
     AppHandle, Emitter, Manager,
 };
 
 static AUTOSTART_ITEM: Mutex<Option<CheckMenuItem<tauri::Wry>>> = Mutex::new(None);
 static TOGGLE_ITEM: Mutex<Option<MenuItem<tauri::Wry>>> = Mutex::new(None);
+static TRAY_ICON: Mutex<Option<TrayIcon<tauri::Wry>>> = Mutex::new(None);
 
 pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let open_item = MenuItemBuilder::with_id("open", "Open VoiceFlow").build(app)?;
@@ -53,7 +54,7 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         tray_builder = tray_builder.icon(icon.clone());
     }
 
-    tray_builder
+    let tray_icon = tray_builder
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => {
                 if let Some(window) = app.get_webview_window("main") {
@@ -106,8 +107,24 @@ pub fn create_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         })
         .build(app)?;
 
+    if let Ok(mut guard) = TRAY_ICON.lock() {
+        *guard = Some(tray_icon);
+    }
+
     println!("[Tray] System tray initialized successfully");
     Ok(())
+}
+
+pub fn update_tray_auto_pause(reason: Option<&str>) {
+    if let Ok(guard) = TRAY_ICON.lock() {
+        if let Some(tray) = guard.as_ref() {
+            let tooltip = match reason {
+                Some(r) => format!("VoiceFlow - Auto-paused in {}", r),
+                None => "VoiceFlow - Voice Typing".to_string(),
+            };
+            let _ = tray.set_tooltip(Some(&tooltip));
+        }
+    }
 }
 
 pub fn update_tray_autostart(_app: &AppHandle, enabled: bool) {

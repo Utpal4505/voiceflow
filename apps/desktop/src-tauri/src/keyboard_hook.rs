@@ -3,18 +3,20 @@ use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 use crate::shortcut_config::ShortcutSpec;
 use crate::window::{restore_foreground_window, AppState};
-use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
+    GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
 };
+use windows_sys::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
     VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, PeekMessageW, SetWindowsHookExW,
-    TranslateMessage, UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL,
-    WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, PeekMessageW,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, EVENT_SYSTEM_FOREGROUND,
+    KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WINEVENT_OUTOFCONTEXT, WM_KEYDOWN, WM_KEYUP,
+    WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 static HOOK_THREAD_ID: AtomicU32 = AtomicU32::new(0);
@@ -69,16 +71,41 @@ pub fn is_overlay_active() -> bool {
     IS_OVERLAY_ACTIVE.load(Ordering::SeqCst)
 }
 
+unsafe extern "system" fn win_event_proc(
+    _h_win_event_hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    _id_object: i32,
+    _id_child: i32,
+    _id_event_thread: u32,
+    _dwms_event_time: u32,
+) {
+    if event == EVENT_SYSTEM_FOREGROUND && !hwnd.is_null() {
+        if let Some(app) = APP_HANDLE.get() {
+            let app_clone = app.clone();
+            let hwnd_val = hwnd as isize;
+            std::thread::spawn(move || {
+                crate::quiet_apps::evaluate_foreground_hwnd(&app_clone, hwnd_val);
+            });
+        }
+    }
+}
+
 pub fn init_keyboard_hook(app: AppHandle) {
-    let _ = APP_HANDLE.set(app);
+    let _ = APP_HANDLE.set(app.clone());
+
+    let initial_hwnd = unsafe { GetForegroundWindow() };
+    if !initial_hwnd.is_null() {
+        crate::quiet_apps::evaluate_foreground_hwnd(&app, initial_hwnd as isize);
+    }
 
     std::thread::spawn(|| {
         unsafe {
             let tid = GetCurrentThreadId();
             HOOK_THREAD_ID.store(tid, Ordering::SeqCst);
 
-            // Give this thread maximum scheduling priority to prevent any scheduling latency on hybrid CPUs
-            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+            // Above-normal priority keeps shortcut detection snappy without starving foreground apps
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 
             // Force creation of Win32 message queue for this thread
             let mut msg: MSG = std::mem::zeroed();
@@ -91,13 +118,26 @@ pub fn init_keyboard_hook(app: AppHandle) {
                 0,
             );
             CURRENT_HOOK.store(new_hook as _, Ordering::SeqCst);
-            println!("[Rust Hook] System-wide low-level keyboard hook ACTIVATED (handle: {:p})", new_hook);
+
+            let event_hook = SetWinEventHook(
+                EVENT_SYSTEM_FOREGROUND,
+                EVENT_SYSTEM_FOREGROUND,
+                std::ptr::null_mut(),
+                Some(win_event_proc),
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            );
+            println!("[Rust Hook] System-wide low-level keyboard & foreground hooks ACTIVATED (handle: {:p})", new_hook);
 
             while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
 
+            if !event_hook.is_null() {
+                UnhookWinEvent(event_hook);
+            }
             let hook = CURRENT_HOOK.swap(std::ptr::null_mut(), Ordering::SeqCst);
             if !hook.is_null() {
                 UnhookWindowsHookEx(hook as _);
@@ -143,6 +183,10 @@ unsafe extern "system" fn low_level_keyboard_proc(
 ) -> LRESULT {
     unsafe {
         if code >= 0 && !RECORDING_PAUSED.load(Ordering::SeqCst) {
+            if crate::quiet_apps::is_auto_paused() && !IS_OVERLAY_ACTIVE.load(Ordering::SeqCst) {
+                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+            }
+
             let msg = wparam as u32;
             let kbd = *(lparam as *const KBDLLHOOKSTRUCT);
             let vk = kbd.vkCode as u16;

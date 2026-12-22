@@ -4,13 +4,26 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import AudioStudio from "../components/audio/AudioStudio";
 import HistoryView from "../components/history/HistoryView";
 import SettingsView, { type SettingsSection } from "../components/settings/SettingsView";
+import OutputModesView from "../components/settings/OutputModesView";
+import CommandSearchModal, { type WorkspaceViewId } from "../components/common/CommandSearchModal";
 import UpdateModal from "../components/updater/UpdateModal";
 import { useAudio } from "../hooks/useAudio";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useSettingsStore } from "../stores/settingsStore";
 import { useHistoryStore } from "../stores/historyStore";
 import VoiceFlowLogo from "../components/common/VoiceFlowLogo";
-import { Mic, History, Loader2, Settings } from "lucide-react";
+import { isMac } from "../utils/platform";
+import {
+  Cpu,
+  History,
+  Languages,
+  Loader2,
+  Mic,
+  Radio,
+  Search,
+  Sliders,
+  Sparkles,
+} from "lucide-react";
 import {
   trackAppLaunched,
   trackSpeechStarted,
@@ -18,11 +31,9 @@ import {
   trackSpeechFailed,
 } from "../lib/telemetry";
 
-export type NavTab = "studio" | "history" | "settings";
-
 export default function MainWindow() {
-  const [activeTab, setActiveTab] = useState<NavTab>("studio");
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("speech");
+  const [activeView, setActiveView] = useState<WorkspaceViewId>("studio");
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [liveText, setLiveText] = useState("");
   const [autostartEnabled, setAutostartEnabled] = useState(false);
 
@@ -71,6 +82,9 @@ export default function MainWindow() {
     setSelectedDeviceId,
     englishEnginePreference,
     globalShortcut,
+    wakeWordEnabled,
+    outputConfig,
+    autoPauseStatus,
     initDeviceListener,
   } = useSettingsStore();
 
@@ -111,7 +125,6 @@ export default function MainWindow() {
     }
   }, [hardwareProfile]);
 
-  // Audio chunk streamer
   const handleAudioChunk = useCallback(
     (chunk: ArrayBuffer, seq: number) => {
       if (currentSessionIdRef.current && isConnected) {
@@ -136,7 +149,6 @@ export default function MainWindow() {
   const startRecordingRef = useRef(startRecording);
   startRecordingRef.current = startRecording;
 
-  // Record finalized transcription into local history
   const handleFinalizeTranscription = useCallback(
     (finalText: string) => {
       const cleanText = finalText.trim();
@@ -145,16 +157,16 @@ export default function MainWindow() {
 
       const durationMs = Date.now() - (startTimeRef.current || Date.now());
 
-      // Add to persistent history
       addHistoryItem({
         text: cleanText,
+        rawText: transcript?.rawText,
+        appliedMode: transcript?.appliedMode,
         timestamp: Date.now(),
         durationMs,
         mode: "en",
         modelId: transcript?.metrics?.modelId,
       });
 
-      // Track speech passed (success) in PostHog telemetry
       const activeM = models.find((m) => m.active);
       trackSpeechPassed({
         sessionId: currentSessionIdRef.current || undefined,
@@ -166,8 +178,6 @@ export default function MainWindow() {
         modelId: transcript?.metrics?.modelId || activeM?.id,
         engineTier: transcript?.metrics?.engineTier,
       });
-
-      console.log("[MainWindow] Transcription finalized and saved to history");
     },
     [addHistoryItem, models, transcript]
   );
@@ -175,7 +185,6 @@ export default function MainWindow() {
   const handleFinalizeTranscriptionRef = useRef(handleFinalizeTranscription);
   handleFinalizeTranscriptionRef.current = handleFinalizeTranscription;
 
-  // Start dictation session
   const handleStartDictation = useCallback(async () => {
     if (currentSessionIdRef.current) {
       resetSession(currentSessionIdRef.current);
@@ -185,7 +194,11 @@ export default function MainWindow() {
     startTimeRef.current = Date.now();
     hasInsertedRef.current = false;
 
-    const { englishEnginePreference } = useSettingsStore.getState();
+    const {
+      englishEnginePreference: enginePref,
+      outputConfig: outCfg,
+      appModeRules: modeRules,
+    } = useSettingsStore.getState();
 
     const activeM = models.find((m) => m.active);
     trackSpeechStarted({
@@ -196,7 +209,6 @@ export default function MainWindow() {
 
     const started = await startRecordingRef.current();
     if (!started) {
-      console.warn("[MainWindow] Microphone recording failed to start, aborting session");
       trackSpeechFailed({
         sessionId,
         source: "main_window",
@@ -211,14 +223,16 @@ export default function MainWindow() {
     }
 
     startSession(sessionId, {
-      enginePreference: englishEnginePreference,
+      enginePreference: enginePref,
+      outputConfig: outCfg,
+      appModeRules: modeRules,
+      appContext: { appName: "VoiceFlow Studio", windowTitle: "", category: "default" },
     });
   }, [startSession, resetSession, models, error]);
 
   const handleStartDictationRef = useRef(handleStartDictation);
   handleStartDictationRef.current = handleStartDictation;
 
-  // Stop dictation session
   const handleStopDictation = useCallback(() => {
     if (sessionStateRef.current === "recording" && currentSessionIdRef.current) {
       stopSession(currentSessionIdRef.current);
@@ -229,7 +243,6 @@ export default function MainWindow() {
   const handleStopDictationRef = useRef(handleStopDictation);
   handleStopDictationRef.current = handleStopDictation;
 
-  // Toggle dictation
   const handleToggleDictation = useCallback(() => {
     if (sessionStateRef.current === "recording") {
       handleStopDictationRef.current();
@@ -241,7 +254,6 @@ export default function MainWindow() {
   const handleToggleDictationRef = useRef(handleToggleDictation);
   handleToggleDictationRef.current = handleToggleDictation;
 
-  // Cancel dictation
   const handleCancelDictation = useCallback(() => {
     if (currentSessionIdRef.current) {
       cancelSession(currentSessionIdRef.current);
@@ -254,7 +266,6 @@ export default function MainWindow() {
   const handleCancelDictationRef = useRef(handleCancelDictation);
   handleCancelDictationRef.current = handleCancelDictation;
 
-  // When transcription is received in MainWindow, show live partials + final text without rewriting words
   useEffect(() => {
     if (sessionState === "recording" && transcript?.text) {
       setLiveText(transcript.text);
@@ -277,18 +288,21 @@ export default function MainWindow() {
     }
   }, [sessionState, transcript, sessionError, models]);
 
-  // Keyboard shortcut listener within MainWindow (Enter to stop, Esc to cancel during recording)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+        return;
+      }
+
       const isDictating = isRecording || sessionState === "recording";
       if (isDictating) {
         if (e.key === "Enter") {
           e.preventDefault();
-          console.log("[MainWindow] Enter pressed during recording, stopping dictation...");
           handleStopDictationRef.current();
         } else if (e.key === "Escape") {
           e.preventDefault();
-          console.log("[MainWindow] Escape pressed during recording, cancelling dictation...");
           handleCancelDictationRef.current();
         }
       }
@@ -298,13 +312,11 @@ export default function MainWindow() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isRecording, sessionState]);
 
-  // Audio device change listener
   useEffect(() => {
     const unlisten = initDeviceListener();
     return () => unlisten();
   }, [initDeviceListener]);
 
-  // First-run automatic download of recommended model
   useEffect(() => {
     if (
       isConnected &&
@@ -321,7 +333,6 @@ export default function MainWindow() {
     }
   }, [isConnected, models, downloadProgressMap, downloadModel]);
 
-  // Global shortcut listeners from Tauri
   useEffect(() => {
     let unlistenToggle: (() => void) | undefined;
     let unlistenSubmit: (() => void) | undefined;
@@ -353,136 +364,222 @@ export default function MainWindow() {
   }, []);
 
   const activeModel = models.find((m) => m.active);
+  const installedStorageMb = models
+    .filter((m) => m.installed)
+    .reduce((sum, m) => sum + m.sizeMb, 0);
 
-  const navItems = [
-    { id: "studio" as NavTab, label: "Voice Studio", icon: Mic },
-    { id: "history" as NavTab, label: "History", icon: History, count: history.length },
-    { id: "settings" as NavTab, label: "Settings", icon: Settings },
+  const workspaceNav: Array<{
+    id: WorkspaceViewId;
+    label: string;
+    icon: typeof Mic;
+    count?: number;
+  }> = [
+    { id: "studio", label: "Studio", icon: Mic },
+    { id: "history", label: "History", icon: History, count: history.length },
+    { id: "output", label: "Output & Modes", icon: Sparkles },
   ];
 
+  const settingsNav: Array<{
+    id: SettingsSection;
+    label: string;
+    icon: typeof Languages;
+    badge?: string;
+  }> = [
+    { id: "speech", label: "Speech & Engine", icon: Languages },
+    { id: "audio", label: "Audio & Mic", icon: Mic },
+    { id: "wake-word", label: "Wake Word", icon: Radio, badge: wakeWordEnabled ? "On" : undefined },
+    { id: "system", label: "System & Shortcut", icon: Sliders },
+    { id: "hardware", label: "Hardware & Updates", icon: Cpu },
+  ];
+
+  const isSettingsView =
+    activeView === "speech" ||
+    activeView === "audio" ||
+    activeView === "wake-word" ||
+    activeView === "system" ||
+    activeView === "hardware";
+
   return (
-    <div className="flex h-screen flex-col bg-[#171719] vf-studio-bg text-slate-100 select-none overflow-hidden font-sans relative">
-      {/* Top Integrated Desktop Header Navigation (3-col grid locks center rail against status text width changes) */}
-      <header className="grid h-14 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-white/[0.07] bg-[#131315]/95 backdrop-blur-md px-6 z-20">
-        {/* Left: Brand Mark */}
-        <div className="flex items-center gap-3 justify-self-start">
-          <VoiceFlowLogo className="h-7 w-7 rounded-lg shadow-sm shadow-[#FF5722]/30" />
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-bold tracking-tight text-white">VoiceFlow</span>
-          </div>
+    <div className="flex h-screen flex-col bg-[#111113] text-[#F4F4F6] select-none overflow-hidden font-sans">
+      {/* Compact Top Bar */}
+      <header className="flex h-12 shrink-0 items-center justify-between px-4 gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <VoiceFlowLogo className="h-6 w-6 rounded-[6px]" />
+          <span className="text-xs font-semibold tracking-tight text-[#F4F4F6]">VoiceFlow</span>
         </div>
 
-        {/* Center: Clean Segmented Navigation Rail */}
-        <nav className="flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#111114] p-1 shadow-inner justify-self-center">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
+        <button
+          type="button"
+          onClick={() => setIsSearchOpen(true)}
+          className="flex w-full max-w-xs items-center justify-between gap-3 rounded-[6px] border border-[#2A2A30] bg-[#17171A] hover:border-[#3B3B44] px-3 py-1.5 text-xs text-[#6E6E78] cursor-pointer"
+        >
+          <span className="flex items-center gap-2 truncate">
+            <Search className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Search settings and views...</span>
+          </span>
+          <kbd className="vf-keycap text-[10px]">{isMac() ? "⌘K" : "Ctrl+K"}</kbd>
+        </button>
 
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                  isActive
-                    ? "bg-[#242428] text-white shadow-xs border border-white/[0.14] font-semibold"
-                    : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
-                }`}
-              >
-                <Icon
-                  className={`h-3.5 w-3.5 ${isActive ? "text-[#FF5722]" : "text-slate-400"}`}
-                />
-                <span>{item.label}</span>
-                {item.count !== undefined && item.count > 0 && (
-                  <span className="rounded-full bg-white/[0.08] px-1.5 py-0.2 font-mono text-[9px] text-slate-300">
-                    {item.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Right: Engine Connection Status */}
-        <div className="flex items-center gap-3 justify-self-end">
-          {isRecording ? (
-            <div className="flex items-center gap-2 rounded-full border border-[#FF5722]/40 bg-[#FF5722]/15 px-3 py-1 text-xs text-[#FFA07A] animate-pulse">
-              <span className="h-2 w-2 rounded-full bg-[#FF5722] shadow-[0_0_8px_rgba(255,87,34,0.8)]" />
-              <span className="text-[11px] font-semibold">Listening to Voice...</span>
+        <div className="flex items-center gap-2 shrink-0">
+          {autoPauseStatus.paused ? (
+            <div className="flex items-center gap-2 rounded-[6px] border border-[#F59E0B]/40 bg-[#F59E0B]/12 px-2.5 py-1 text-[11px] font-medium text-[#F59E0B]">
+              <span className="h-2 w-2 rounded-full bg-[#F59E0B]" />
+              <span>Paused in {autoPauseStatus.reason || "quiet app"}</span>
+            </div>
+          ) : isRecording ? (
+            <div className="flex items-center gap-2 rounded-[6px] border border-[#FF5722]/40 bg-[#FF5722]/12 px-2.5 py-1 text-[11px] font-medium text-[#FF7A50]">
+              <span className="h-2 w-2 rounded-full bg-[#FF5722]" />
+              <span>Listening</span>
             </div>
           ) : sessionState === "processing" ? (
-            <div className="flex items-center gap-2 rounded-full border border-[#FF5722]/40 bg-[#FF5722]/15 px-3 py-1 text-xs text-[#FFA07A]">
+            <div className="flex items-center gap-2 rounded-[6px] border border-[#FF5722]/40 bg-[#FF5722]/12 px-2.5 py-1 text-[11px] font-medium text-[#FF7A50]">
               <Loader2 className="h-3 w-3 animate-spin text-[#FF5722]" />
-              <span className="text-[11px] font-semibold">Transcribing...</span>
+              <span>Transcribing</span>
             </div>
           ) : (
-            <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-[#111114] px-3 py-1.5 text-xs text-slate-300 shadow-inner">
+            <div className="flex items-center gap-2 rounded-[6px] border border-[#2A2A30] bg-[#17171A] px-2.5 py-1 text-[11px] text-[#A1A1AA]">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  isConnected
-                    ? "bg-[#10B981] shadow-[0_0_8px_rgba(16,185,129,0.8)]"
-                    : "bg-amber-400 animate-pulse"
+                  isConnected ? "bg-[#10B981]" : "bg-[#F59E0B]"
                 }`}
               />
-              <span className="text-[11px] font-medium text-slate-300">
-                {isConnected ? "Engine Ready" : `Engine: ${wsStatus}`}
-              </span>
+              <span>{isConnected ? "Engine ready" : `Engine: ${wsStatus}`}</span>
             </div>
           )}
         </div>
       </header>
 
-      {/* Auto-Updater Modal (Only shows when an actual update is available) */}
       <UpdateModal currentVersion="v0.4.0" triggerCheckRef={triggerUpdateCheckRef} />
+      <CommandSearchModal
+        isOpen={isSearchOpen}
+        onClose={() => setIsSearchOpen(false)}
+        onSelectView={setActiveView}
+      />
 
-      {/* Main Content Workspace: stable scrollbar gutter + overflow-x-hidden stops horizontal jump when scrolling/switching tabs */}
-      <main className="flex-1 overflow-y-scroll overflow-x-hidden [scrollbar-gutter:stable] px-8 py-6 relative z-10">
-        {activeTab === "studio" && (
-          <AudioStudio
-            selectedDeviceId={selectedDeviceId}
-            availableDevices={availableDevices}
-            onSelectDevice={setSelectedDeviceId}
-            isRecording={isRecording}
-            volume={volume}
-            isSilent={isSilent}
-            error={error}
-            onToggleDictation={handleToggleDictation}
-            hardwareProfile={hardwareProfile}
-            activeModel={activeModel}
-            englishEnginePreference={englishEnginePreference}
-            globalShortcut={globalShortcut}
-            onNavigateHistory={() => setActiveTab("history")}
-            onNavigateEngines={() => {
-              setSettingsSection("speech");
-              setActiveTab("settings");
-            }}
-            onNavigateShortcut={() => {
-              setSettingsSection("system");
-              setActiveTab("settings");
-            }}
-            liveText={liveText}
-            sessionState={sessionState}
-            onClearText={() => setLiveText("")}
-          />
-        )}
+      {/* Unified Left Rail + Raised Content Shell */}
+      <div className="flex flex-1 min-h-0 px-3 pb-3 gap-3">
+        <aside className="flex w-52 shrink-0 flex-col justify-between py-1">
+          <nav className="flex flex-col gap-5" aria-label="Primary navigation">
+            <div className="flex flex-col gap-0.5">
+              {workspaceNav.map((item) => {
+                const Icon = item.icon;
+                const active = activeView === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveView(item.id)}
+                    className={`vf-instant flex items-center justify-between rounded-[6px] px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                      active
+                        ? "bg-[#1E1E22] text-[#F4F4F6] border border-[#2A2A30]"
+                        : "text-[#A1A1AA] border border-transparent hover:bg-[#17171A] hover:text-[#F4F4F6]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon
+                        className={`h-3.5 w-3.5 ${active ? "text-[#FF5722]" : "text-[#6E6E78]"}`}
+                      />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.count !== undefined && item.count > 0 && (
+                      <span className="font-mono text-[10px] text-[#6E6E78] tabular-nums">
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
 
-        {activeTab === "history" && <HistoryView />}
+            <div className="flex flex-col gap-0.5 border-t border-[#2A2A30] pt-3">
+              {settingsNav.map((item) => {
+                const Icon = item.icon;
+                const active = activeView === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveView(item.id)}
+                    className={`vf-instant flex items-center justify-between rounded-[6px] px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                      active
+                        ? "bg-[#1E1E22] text-[#F4F4F6] border border-[#2A2A30]"
+                        : "text-[#A1A1AA] border border-transparent hover:bg-[#17171A] hover:text-[#F4F4F6]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon
+                        className={`h-3.5 w-3.5 ${active ? "text-[#FF5722]" : "text-[#6E6E78]"}`}
+                      />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.badge && (
+                      <span className="rounded-[4px] bg-[#10B981]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#10B981]">
+                        {item.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
 
-        {activeTab === "settings" && (
-          <SettingsView
-            initialSection={settingsSection}
-            onSectionChange={setSettingsSection}
-            autostartEnabled={autostartEnabled}
-            onToggleAutostart={handleToggleAutostart}
-            hardwareProfile={hardwareProfile}
-            models={models}
-            downloadProgressMap={downloadProgressMap}
-            onDownloadModel={downloadModel}
-            onDeleteModel={deleteModel}
-            onSetActiveModel={setActiveModel}
-            onOpenUpdateModal={() => triggerUpdateCheckRef.current?.()}
-          />
-        )}
-      </main>
+          <div className="flex flex-col gap-0.5 border-t border-[#2A2A30] px-2.5 pt-3 text-[11px] text-[#6E6E78]">
+            <span className="font-mono text-[#A1A1AA]">VoiceFlow v0.4.0</span>
+            <span className="tabular-nums">
+              {installedStorageMb >= 1000
+                ? `${(installedStorageMb / 1000).toFixed(1)} GB models on disk`
+                : `${installedStorageMb} MB models on disk`}
+            </span>
+          </div>
+        </aside>
+
+        {/* Single Raised Workspace Canvas */}
+        <main className="flex-1 min-w-0 rounded-[12px] border border-[#2A2A30] bg-[#17171A] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] px-7 py-6">
+          {activeView === "studio" && (
+            <AudioStudio
+              selectedDeviceId={selectedDeviceId}
+              availableDevices={availableDevices}
+              onSelectDevice={setSelectedDeviceId}
+              isRecording={isRecording}
+              volume={volume}
+              isSilent={isSilent}
+              error={error}
+              onToggleDictation={handleToggleDictation}
+              hardwareProfile={hardwareProfile}
+              activeModel={activeModel}
+              englishEnginePreference={englishEnginePreference}
+              globalShortcut={globalShortcut}
+              outputStyle={outputConfig.style}
+              onNavigateHistory={() => setActiveView("history")}
+              onNavigateEngines={() => setActiveView("speech")}
+              onNavigateShortcut={() => setActiveView("system")}
+              onNavigateOutput={() => setActiveView("output")}
+              liveText={liveText}
+              sessionState={sessionState}
+              onClearText={() => setLiveText("")}
+            />
+          )}
+
+          {activeView === "history" && <HistoryView />}
+
+          {activeView === "output" && <OutputModesView />}
+
+          {isSettingsView && (
+            <SettingsView
+              activeSection={activeView}
+              autostartEnabled={autostartEnabled}
+              onToggleAutostart={handleToggleAutostart}
+              hardwareProfile={hardwareProfile}
+              models={models}
+              downloadProgressMap={downloadProgressMap}
+              onDownloadModel={downloadModel}
+              onDeleteModel={deleteModel}
+              onSetActiveModel={setActiveModel}
+              onOpenUpdateModal={() => triggerUpdateCheckRef.current?.()}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
 }
